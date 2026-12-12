@@ -184,11 +184,15 @@ def build_job(job, workers=2):
     sources = []
     for chapter in profile['chapters']:
         package = convert_chapter(job, profile, chapter)
+        identity = {'files': [row['sha256'] for row in chapter['files']], 'label':chapter['label'],
+                    'authors':profile['authors'], 'profile':profile['profile'],
+                    'direction':profile['direction'], 'crop':profile['crop'], 'upscale':profile['upscale']}
         row = {'path': f'local/{chapter["number"]:05d}/{chapter["label"]}', 'area': 'local',
                'series': profile['series'], 'local_file': str(package), 'sha256': digest(package),
-               'bytes': package.stat().st_size, 'encryption': 0, 'authors': profile['authors']}
+               'bytes': package.stat().st_size, 'encryption': 0, 'authors': profile['authors'],
+               'identity_sha256':sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()}
         prepared = prepare_source(job, row)
-        prepared.update(label=chapter['label'], authors=profile['authors'])
+        prepared.update(label=chapter['label'], authors=profile['authors'], source=row)
         if prepared['pages'] > profile['max_pages'] or prepared['resource_bytes'] > profile['max_bytes']:
             raise ValueError('A chapter exceeds the stability budget; split this source into smaller chapters.')
         write_json(job / 'unpacked' / row['sha256'][:16] / 'source.json', prepared)

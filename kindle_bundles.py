@@ -180,7 +180,7 @@ def plan_series(name, sources, max_pages=900, max_bytes=350 * 1024 * 1024):
     for number, group in enumerate(groups, 1):
         title = f'{name} - {number:02d} {volume_label(group)}'
         identity = str(uuid5(NAMESPACE_URL, 'kindletool.bundle.v1|' + title + '|' + '|'.join(
-            source['source']['sha256'] for source in group)))
+            source['source'].get('identity_sha256', source['source']['sha256']) for source in group)))
         authors = list(dict.fromkeys(author for source in group for author in source['authors']))
         plans.append({'id': identity, 'series': name, 'number': number, 'title': title,
                       'authors': authors, 'sources': group, 'pages': sum(source['pages'] for source in group),

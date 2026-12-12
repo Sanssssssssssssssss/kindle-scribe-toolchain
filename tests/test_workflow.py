@@ -13,6 +13,15 @@ from kindle_bundles import plan_series
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_book_identity_survives_converter_zip_metadata_changes(self):
+        source={'label':'卷01','pages':2,'resource_bytes':100,'metadata':{},
+                'source':{'sha256':'first-epub-bytes','identity_sha256':'same-original-pages'},
+                'authors':['Author'],'language':'zh'}
+        first=plan_series('Fixture',[source])[0]['id']
+        source['source']['sha256']='rebuilt-epub-bytes'
+        self.assertEqual(plan_series('Fixture',[source])[0]['id'],first)
+        source['source']['identity_sha256']='new-original-pages'
+        self.assertNotEqual(plan_series('Fixture',[source])[0]['id'],first)
     def test_large_series_preserves_every_source_and_page_budget(self):
         sources=[{'label':f'卷{i:05d}', 'pages':100, 'resource_bytes':100_000,
                   'metadata':{'primary-writing-mode':'horizontal-lr'}, 'source':{'sha256':str(i)},
