@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from kindle_paths import VERSION
 
 FORBIDDEN_DIRS = {'.git', '.tools', '.preview', '.playwright-cli', '__pycache__',
-                  'catalog', 'inbox', 'library', 'ready', 'reading', 'recovery', 'plugins'}
+                  'catalog', 'inbox', 'library', 'ready', 'reading', 'recovery'}
 FORBIDDEN_SUFFIXES = {'.exe', '.dll', '.epub', '.mobi', '.azw', '.azw3', '.kfx', '.cbz',
                       '.cbr', '.7z', '.zip', '.pdf', '.db', '.sqlite', '.sqlite3', '.pem', '.key', '.pyc'}
 SECRET_PATTERNS = [re.compile(r'gh[pousr]_[A-Za-z0-9]{24,}'),
@@ -23,6 +23,7 @@ SECRET_PATTERNS = [re.compile(r'gh[pousr]_[A-Za-z0-9]{24,}'),
 def validate_member(name, data):
     path = PurePosixPath(name)
     if (path.is_absolute() or '..' in path.parts or set(path.parts) & FORBIDDEN_DIRS
+            or path.parts[0] == 'plugins'
             or path.suffix.lower() in FORBIDDEN_SUFFIXES or len(data) > 2 * 1024**2):
         raise ValueError('Runtime or unsupported file in release: ' + name)
     text = data.decode('utf-8-sig')
