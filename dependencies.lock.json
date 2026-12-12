@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "repositories": [
+    {
+      "name": "kcc-13.0.4",
+      "repository": "https://github.com/ciromattia/kcc.git",
+      "ref": "42119da996979fc3b22ab7b0dc5d73ea2dcb1280",
+      "feature": "comics",
+      "license": "ISC"
+    },
+    {
+      "name": "kindleunpack",
+      "repository": "https://github.com/kevinhendricks/KindleUnpack.git",
+      "ref": "bf0ca6ece4e73494625e7950be3e259b6260774c",
+      "feature": "comics",
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "name": "manga-loader-skill",
+      "repository": "https://github.com/Sanssssssssssssssss/manga-loader-skill.git",
+      "ref": "ce1bc313384ae6b347104a53ef66d526b640575b",
+      "feature": "legacy",
+      "license": "MIT",
+      "patch": "patches/manga-loader-offline-python.patch"
+    },
+    {
+      "name": "manga-epub-automation",
+      "repository": "https://github.com/Sanssssssssssssssss/MangaEpubAutomation.git",
+      "ref": "00dc2b06d266c78e9a9a02256ef387ee84e74a29",
+      "feature": "legacy",
+      "license": "MIT"
+    },
+    {
+      "name": "kc-ivy",
+      "repository": "https://github.com/uiu8/kc-ivy.git",
+      "ref": "1b656682d8774ed76070615d1047a861c33962ba",
+      "feature": "kc",
+      "license": "MIT"
+    }
+  ],
+  "archives": [
+    {
+      "name": "waifu2x",
+      "feature": "upscale",
+      "url": "https://github.com/nihui/waifu2x-ncnn-vulkan/releases/download/20250915/waifu2x-ncnn-vulkan-20250915-windows.zip",
+      "sha256": "7425be94b94e4c8f37a1e433ac0e0100c43790e2c37418f4b65d8235adfbdc87",
+      "license": "MIT"
+    }
+  ],
+  "external": [
+    {
+      "name": "Calibre",
+      "purpose": "Windows MTP transport and metadata verification",
+      "url": "https://calibre-ebook.com/download_windows"
+    },
+    {
+      "name": "KindleGen",
+      "purpose": "Native fixed-layout MOBI compilation; supply an installed executable with --kindlegen",
+      "redistributed": false
+    }
+  ]
+}

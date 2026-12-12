@@ -1,0 +1,46 @@
+diff --git a/scripts/manga_common.py b/scripts/manga_common.py
+index 6ec8784..0655d60 100644
+--- a/scripts/manga_common.py
++++ b/scripts/manga_common.py
+@@ -960,13 +960,7 @@ def bootstrap_kcc_runtime(force: bool = False) -> Path:
+     return wrapper
+ 
+ 
+-def bootstrap_runtime(force: bool = False) -> dict[str, Any]:
+-    ensure_project_layout()
+-    settings = load_settings()
+-
+-    runtime_bin = RUNTIME_DIR / "bin"
+-    runtime_bin.mkdir(parents=True, exist_ok=True)
+-
++def ensure_runtime_python(force: bool = False) -> Path:
+     runtime_py_dir = runtime_python_dir()
+     runtime_py = runtime_python_path()
+     if force and runtime_py_dir.exists():
+@@ -975,6 +969,16 @@ def bootstrap_runtime(force: bool = False) -> dict[str, Any]:
+         run_command([sys.executable, "-m", "venv", runtime_py_dir], cwd=PROJECT_ROOT, capture_output=False)
+         run_command([runtime_py, "-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel"], cwd=PROJECT_ROOT, capture_output=False)
+         run_command([runtime_py, "-m", "pip", "install", "-r", PROJECT_ROOT / "requirements.txt"], cwd=PROJECT_ROOT, capture_output=False)
++    return runtime_py
++
++
++def bootstrap_runtime(force: bool = False) -> dict[str, Any]:
++    ensure_project_layout()
++    settings = load_settings()
++
++    runtime_bin = RUNTIME_DIR / "bin"
++    runtime_bin.mkdir(parents=True, exist_ok=True)
++    runtime_py = ensure_runtime_python(force=force)
+ 
+     downloader = runtime_downloader_path()
+     if force and downloader.exists():
+@@ -1420,8 +1424,7 @@ def locate_downloaded_group_dir(downloads_root: Path) -> Path:
+ 
+ 
+ def run_runtime_python(script_path: Path, args: list[str | Path], *, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
+-    runtime = ensure_runtime()
+-    return run_command([runtime["python"], script_path, *args], cwd=PROJECT_ROOT, capture_output=capture_output)
++    return run_command([ensure_runtime_python(), script_path, *args], cwd=PROJECT_ROOT, capture_output=capture_output)
+ 
+ 
+ def _unique_output_name(base_name: str, used_output_names: set[str]) -> str:

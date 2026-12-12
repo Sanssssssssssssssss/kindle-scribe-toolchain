@@ -1,0 +1,13 @@
+{
+  "name": "kindle-scribe",
+  "version": "2.0.0",
+  "description": "通过 CLI 管理 Kindle Scribe 漫画与阅读归档。",
+  "skills": "./skills/",
+  "repository": "https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain",
+  "interface": {
+    "displayName": "Kindle Scribe",
+    "shortDescription": "找漫画、分册超分、传书分类与看完归档",
+    "developerName": "Sanssssssssssssssss",
+    "category": "Productivity"
+  }
+}

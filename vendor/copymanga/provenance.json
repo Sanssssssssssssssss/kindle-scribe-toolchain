@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/Sanssssssssssssssss/mangaloader-epub-postprocess",
+  "ref": "b8f7218e82d8fec946fc5315fc7d95bdd31c1def",
+  "path": "apps/copymanga-headless-lite/copymanga_downloader.py",
+  "git_blob_sha": "f8aba6763f2c53321f15e13b9e12d585cd5029dd",
+  "sha256": "4d6212259c8b4b4ca8ba7c6e66ae21c06398ce83d0fed724b2c439fe725e2f6a",
+  "license": "MIT",
+  "modified": false
+}

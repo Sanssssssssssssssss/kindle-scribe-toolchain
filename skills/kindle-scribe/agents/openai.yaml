@@ -1,0 +1,5 @@
+interface:
+  display_name: "Kindle Scribe"
+  short_description: "用 CLI 找漫画、整理分册超分、传书分类，并归档读完的书和阅读资料。"
+policy:
+  allow_implicit_invocation: true
