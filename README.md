@@ -61,7 +61,7 @@ codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v
 
 ## 版本、数据与验证
 
-代码版本在 `kindle_paths.py` 和两个插件清单中保持一致。依赖仓库固定到 `dependencies.lock.json` 的提交，Python 依赖固定在 `requirements/`；下载模型包校验 SHA-256，旧仓库修复保存在 `patches/`。
+代码版本在 `kindle_paths.py` 和两个插件清单中保持一致。依赖仓库固定到 `dependencies.lock.json` 的提交，Python 依赖固定在 `requirements/`；模型包及便携解包程序校验 SHA-256，旧仓库修复保存在 `patches/`。开发检查先安装 `requirements/development.txt`。
 
 配置位于 `%LOCALAPPDATA%/KindleTool/settings.json`。`KINDLETOOL_HOME`、`KINDLETOOL_TOOLS`、`KINDLETOOL_CONFIG` 可覆盖本机位置。书籍、任务、备份、账号状态和测试产物均不进入 Git 或发布包。
 

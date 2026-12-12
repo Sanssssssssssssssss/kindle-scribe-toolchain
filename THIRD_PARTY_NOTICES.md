@@ -10,6 +10,7 @@
 | KCC | [ciromattia/kcc](https://github.com/ciromattia/kcc) | ISC；固定版式与 PDF 转换 |
 | KindleUnpack | [kevinhendricks/KindleUnpack](https://github.com/kevinhendricks/KindleUnpack) | GPLv3；原生结构与目录校验 |
 | Waifu2x NCNN Vulkan | [nihui/waifu2x-ncnn-vulkan](https://github.com/nihui/waifu2x-ncnn-vulkan) | MIT；可选 2× 超分，安装时校验下载摘要 |
+| 7-Zip | [ip7z/7zip](https://github.com/ip7z/7zip) | 按上游所附许可；安装便携解包程序，校验归档和引导程序摘要 |
 | KC++ | [uiu8/kc-ivy](https://github.com/uiu8/kc-ivy) | MIT；仅用于已有设备执行环境 |
 | Calibre | [calibre-ebook.com](https://calibre-ebook.com) | 外部安装；MTP、书库与元数据能力 |
 | KindleGen | 用户已有的安装 | 外部安装；原生编译，不随本项目分发 |

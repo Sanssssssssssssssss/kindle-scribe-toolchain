@@ -60,6 +60,9 @@ def validate(root=ROOT):
         raise ValueError('An upstream repository is not pinned to a commit.')
     if any(not re.fullmatch('[a-f0-9]{64}', row['sha256']) for row in lock['archives']):
         raise ValueError('An archive is missing its pinned digest.')
+    if any(not re.fullmatch('[a-f0-9]{64}', row['extractor']['sha256'])
+           for row in lock['archives'] if row.get('format') == '7z'):
+        raise ValueError('An archive decoder is missing its pinned digest.')
     return {'version': VERSION, 'skill': fields['name'], 'pinned_repositories':len(lock['repositories']),
             'pinned_archives':len(lock['archives']), 'plugin_self_contained':True}
 

@@ -18,6 +18,7 @@ def report(strict=False):
         'source_adapter': (CODE_ROOT / 'vendor/copymanga/copymanga_downloader.py').is_file(),
         'calibre': bool(calibre_debug),
         'kcc_source': (TOOLS / 'kcc-13.0.4/kcc-c2e.py').is_file() or (TOOLS / 'kcc-c2e.exe').is_file(),
+        'archive_tool': (TOOLS / '7zip/7z.exe').is_file() or bool(shutil.which('7z')),
         'kindlegen': kindlegen.is_file(),
         'kindleunpack': (TOOLS / 'kindleunpack/lib/kindleunpack.py').is_file(),
         'waifu2x': any((TOOLS / 'waifu2x').glob('**/waifu2x-ncnn-vulkan.exe')),
@@ -29,4 +30,4 @@ def report(strict=False):
                       'account_profile_included_in_release': False, 'device_accessed': False},
                      ensure_ascii=False, indent=2))
     return int(strict and not all(checks[name] for name in
-               ('source_adapter', 'calibre', 'kcc_source', 'kindlegen', 'kindleunpack', 'waifu2x')))
+               ('source_adapter', 'calibre', 'kcc_source', 'archive_tool', 'kindlegen', 'kindleunpack', 'waifu2x')))

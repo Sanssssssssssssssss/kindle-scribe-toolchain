@@ -45,6 +45,18 @@
       "url": "https://github.com/nihui/waifu2x-ncnn-vulkan/releases/download/20250915/waifu2x-ncnn-vulkan-20250915-windows.zip",
       "sha256": "7425be94b94e4c8f37a1e433ac0e0100c43790e2c37418f4b65d8235adfbdc87",
       "license": "MIT"
+    },
+    {
+      "name": "7zip",
+      "feature": "comics",
+      "format": "7z",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z",
+      "sha256": "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104",
+      "license": "See the upstream 7-Zip license",
+      "extractor": {
+        "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+        "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
+      }
     }
   ],
   "external": [

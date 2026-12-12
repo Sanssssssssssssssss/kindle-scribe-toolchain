@@ -24,7 +24,8 @@ def run(command, log, cwd=None):
     with log.open('a', encoding='utf-8') as output:
         result = subprocess.run([str(value) for value in command], cwd=cwd, stdout=output,
                                 stderr=subprocess.STDOUT,
-                                env={**os.environ, 'PIP_CACHE_DIR':str(log.parent.parent/'downloads/pip')},
+                                env={**os.environ, 'PIP_CACHE_DIR':str(log.parent.parent/'downloads/pip'),
+                                     'GIT_TERMINAL_PROMPT':'0', 'GCM_INTERACTIVE':'never'},
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     if result.returncode:
         raise ValueError('Dependency setup failed; see ' + str(log))
@@ -86,26 +87,44 @@ def install_repository(row, tools, logs, reuse):
     return {'name': row['name'], 'state': 'pinned', 'ref': row['ref']}
 
 
+def download_verified(url, expected, target):
+    if not target.exists():
+        partial = target.with_suffix('.partial')
+        request = urllib.request.Request(url, headers={'User-Agent': 'KindleTool/2.0'})
+        with urllib.request.urlopen(request, timeout=60) as source, partial.open('wb') as destination:
+            shutil.copyfileobj(source, destination)
+        with partial.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() != expected:
+                raise ValueError('Downloaded dependency failed its pinned SHA-256 check.')
+        partial.replace(target)
+    with target.open('rb') as stream:
+        if file_digest(stream, 'sha256').hexdigest() != expected:
+            raise ValueError('A cached dependency differs from the lock file.')
+
+
 def install_archive(row, tools):
     from kindle_workflow import extract_archive
     cache = tools / 'downloads'
     cache.mkdir(exist_ok=True)
-    archive = cache / (row['name'] + '-' + row['sha256'][:16] + '.zip')
-    if not archive.exists():
-        partial = archive.with_suffix('.partial')
-        request = urllib.request.Request(row['url'], headers={'User-Agent': 'KindleTool/2.0'})
-        with urllib.request.urlopen(request, timeout=60) as source, partial.open('wb') as destination:
-            shutil.copyfileobj(source, destination)
-        with partial.open('rb') as stream:
-            if file_digest(stream, 'sha256').hexdigest() != row['sha256']:
-                raise ValueError('Downloaded dependency failed its pinned SHA-256 check.')
-        partial.replace(archive)
-    with archive.open('rb') as stream:
-        if file_digest(stream, 'sha256').hexdigest() != row['sha256']:
-            raise ValueError('A cached dependency differs from the lock file.')
+    archive = cache / (row['name'] + '-' + row['sha256'][:16] + '.' + row.get('format', 'zip'))
+    download_verified(row['url'], row['sha256'], archive)
     destination = tools / row['name']
     if not destination.exists():
-        extract_archive(archive, destination)
+        if row.get('format') == '7z':
+            decoder = cache / ('7zr-' + row['extractor']['sha256'][:16] + '.exe')
+            download_verified(row['extractor']['url'], row['extractor']['sha256'], decoder)
+            extracted = cache / ('7zip-' + row['sha256'][:16] + '-extracted')
+            if not extracted.resolve().is_relative_to(tools.resolve()):
+                raise ValueError('The extraction directory escapes the tool directory.')
+            run([decoder, 'x', archive, '-o' + str(extracted), '-y'], tools / 'setup-logs/7zip.log')
+            destination.mkdir()
+            shutil.copyfile(extracted / 'x64/7za.exe', destination / '7z.exe')
+            shutil.copyfile(extracted / 'x64/7za.dll', destination / '7za.dll')
+            for name in ('License.txt', 'readme.txt'):
+                if (extracted / name).is_file():
+                    shutil.copyfile(extracted / name, destination / name)
+        else:
+            extract_archive(archive, destination)
     return {'name': row['name'], 'state': 'verified_archive', 'sha256': row['sha256']}
 
 
