@@ -1,0 +1,52 @@
+{
+  "version": "2.0.0",
+  "verified_on": "2026-12-13",
+  "supported_platform": "Windows",
+  "unit_tests": {
+    "passed": 42,
+    "failed": 0,
+    "python": "3.13"
+  },
+  "planning_stress": {
+    "source_records": 5000,
+    "coverage_and_budgets_verified": true
+  },
+  "native_conversion": {
+    "state": "passed",
+    "generated_source_pages": 6,
+    "native_books": 2,
+    "chapter_order": [
+      "chapter1",
+      "chapter2",
+      "chapter10"
+    ],
+    "authors_verified": true,
+    "covers_and_native_toc_verified": true,
+    "direction": "ltr",
+    "resume_checksums_unchanged": true,
+    "device_accessed": false
+  },
+  "isolated_installation": {
+    "state": "passed",
+    "fresh_tools_installed": true,
+    "native_smoke_passed": true,
+    "epub_upscale_passed": true,
+    "legacy_offline_merge_passed": true,
+    "device_accessed": false,
+    "original_library_modified": false,
+    "portable_archive_tool_verified": true,
+    "cbz_to_pdf_pages": 2,
+    "live_source_metadata_verified": true,
+    "tested_commit": "4c3998413afc5900ef7bbcb01a2f42ffa72e4dd2",
+    "native_smoke_commit": "54ba9e74af9c78f5fe6dfe0302b1fc9aca1f29b8"
+  },
+  "portable_manifest_schema": {
+    "state": "passed",
+    "schema": "Agent Plugins 1.0.0"
+  },
+  "privacy": {
+    "private_library_included": false,
+    "amazon_session_included": false
+  },
+  "physical_device_used_for_release_tests": false
+}
