@@ -4,8 +4,15 @@ import argparse
 from hashlib import sha256
 import importlib.util
 from io import BytesIO
+import os
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
+
+from kindle_bundles import read_json, write_json
+
+CHAPTER = '.kindle-chapter.json'
+GROUP = '.kindle-group.json'
 
 
 def valid_image(path):
@@ -27,6 +34,10 @@ def download_image(backend, url, output_path, skip_existing, *, image_timeout_se
     valid = [path for path in existing if valid_image(path)]
     if len(valid) > 1:
         raise ValueError('More than one image format occupies a page number; choose the intended source version.')
+    if valid:
+        for path in existing:
+            if path not in valid:
+                path.rename(path.with_name(path.name + '.invalid-' + uuid4().hex))
     if skip_existing and valid:
         return 'SKIP ' + valid[0].name
     data, extension = backend.fetch_image_bytes(url, timeout=image_timeout_sec, retries=api_retries,
@@ -51,12 +62,160 @@ def download_image(backend, url, output_path, skip_existing, *, image_timeout_se
     return 'OK ' + destination.name
 
 
+def file_hashes(folder):
+    from kindle_workflow import IMAGES, digest
+    return {p.name: digest(p) for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGES}
+
+
+def fetch_chapter(backend, args, comic, group, chapter, details=None):
+    root = Path(args.output_root).resolve()
+    folder = backend.chapter_output_dir(root, comic, group, chapter).resolve()
+    if not folder.is_relative_to(root):
+        raise ValueError('A chapter path escapes the download directory.')
+    identifier = chapter['uuid']
+    marker = folder / CHAPTER
+    saved = read_json(marker) if marker.is_file() else None
+    if saved:
+        if saved['uuid'] != identifier:
+            raise ValueError('A different chapter already occupies this folder. Use a new destination.')
+        if saved['state'] == 'complete':
+            current = file_hashes(folder)
+            if args.skip_existing and current == saved['files']:
+                print('Reused verified chapter ' + folder.name, flush=True)
+                return False
+            if any(name not in saved['files'] or
+                   (saved['files'][name] != value and valid_image(folder / name)) for name, value in current.items()):
+                raise ValueError('A source page changed. Keep this version and select another destination.')
+    if details is None:
+        details = backend.get_chapter(args.comic_path_word, identifier, token=args.token or os.getenv('COPYMANGA_TOKEN'),
+                                      api_domain=args.api_domain, request_options=backend.request_options(args))
+    metadata = details.get('chapter') or {}
+    jobs = backend.collect_page_jobs(details, None)
+    if (metadata.get('uuid', identifier) != identifier or not jobs
+            or len(jobs) != len(metadata.get('contents') or [])):
+        raise ValueError('The source returned a mismatched chapter or missing image URLs.')
+    if saved and saved.get('pages') != len(jobs):
+        raise ValueError('The chapter length changed. Use a new destination.')
+    receipt = {'uuid': identifier, 'pages': len(jobs), 'state': 'pending'}
+    write_json(marker, receipt)
+    backend.download_chapter_to_dir(
+        output_root=root, comic_title=comic, group_title=group, chapter=chapter,
+        chapter_results=details, image_workers=args.image_workers, skip_existing=args.skip_existing,
+        max_images=args.max_images, image_timeout_sec=args.image_timeout_sec, api_retries=args.api_retries,
+        retry_base_sec=args.retry_base_sec, retry_jitter_sec=args.retry_jitter_sec,
+        image_interval_sec=args.image_interval_sec)
+    if args.max_images is not None and args.max_images < len(jobs):
+        return True
+    files = file_hashes(folder)
+    if (len(files) != len(jobs) or {Path(name).stem for name in files} != {f'{i:04d}' for _, i in jobs}):
+        raise ValueError('The downloaded pages differ from the chapter index.')
+    write_json(marker, {**receipt, 'state': 'complete', 'files': files})
+    return True
+
+
+def download(backend, args, info=None):
+    options = backend.request_options(args)
+    if info is None:
+        info = backend.get_comic(args.comic_path_word, args.api_domain, options)
+    title = str((info.get('comic') or {}).get('name') or args.comic_path_word)
+    if args.command == 'download-chapter':
+        details = backend.get_chapter(args.comic_path_word, args.chapter_uuid,
+            token=args.token or os.getenv('COPYMANGA_TOKEN'), api_domain=args.api_domain, request_options=options)
+        chapter = {'uuid': args.chapter_uuid, **details['chapter']}
+        if chapter['uuid'] != args.chapter_uuid:
+            raise ValueError('The requested chapter does not match the response.')
+        group = backend.choose_group_title(info, chapter.get('group_path_word') or 'default')
+        fetch_chapter(backend, args, title, group, chapter, details)
+        return backend.chapter_output_dir(Path(args.output_root).resolve(), title, group, chapter)
+    group = backend.choose_group_title(info, args.group)
+    chapters = backend.get_group_chapters(args.comic_path_word, args.group, args.api_domain, options)
+    count = (backend.comic_group_map(info).get(args.group) or {}).get('count')
+    if count is not None and int(count) != len(chapters):
+        raise ValueError('The source returned an incomplete chapter list. Retry before building.')
+    if args.reverse:
+        chapters = list(reversed(chapters))
+    if args.limit is not None:
+        chapters = chapters[:max(0, args.limit)]
+    ids = [row.get('uuid') for row in chapters]
+    folders = [backend.chapter_folder_name(row) for row in chapters]
+    if (not chapters or not all(ids) or len(set(ids)) != len(ids)
+            or len(set(name.casefold() for name in folders)) != len(ids)):
+        raise ValueError('The chapter list is empty or contains missing or duplicate entries.')
+    root = Path(args.output_root).resolve()
+    directory = backend.chapter_output_dir(root, title, group, chapters[0]).parent.resolve()
+    if not directory.is_relative_to(root):
+        raise ValueError('A group path escapes the download directory.')
+    manifest = {'series': args.comic_path_word, 'group': args.group, 'chapters': dict(zip(folders, ids))}
+    marker = directory / GROUP
+    if marker.exists():
+        previous = read_json(marker)
+        if (any(previous[key] != manifest[key] for key in ('series', 'group')) or
+                any(manifest['chapters'].get(folder) != key for folder, key in previous['chapters'].items())):
+            raise ValueError('Choose a new destination for a different comic or group.')
+    write_json(marker, {**manifest, 'state': 'pending'})
+    for index, chapter in enumerate(chapters, 1):
+        print(f'[{index}/{len(chapters)}] {chapter.get("name")}', flush=True)
+        fetched = fetch_chapter(backend, args, title, group, chapter)
+        if fetched and index < len(chapters) and args.chapter_interval_sec > 0:
+            sleep(args.chapter_interval_sec)
+    complete = all(read_json(directory / name / CHAPTER)['state'] == 'complete' for name in folders)
+    if complete:
+        write_json(marker, {**manifest, 'state': 'complete'})
+    print('Chapter folder: ' + str(directory))
+    return directory
+
+
 def load_backend(path):
     spec = importlib.util.spec_from_file_location('kindletool_source_backend', path)
     backend = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(backend)
     backend.download_one_image = lambda *args, **kwargs: download_image(backend, *args, **kwargs)
     return backend
+
+
+def fetch_series(args):
+    """Lock one chosen source and author list, then resume its download in this job."""
+    from kindle_manga import copymanga_api_domain
+    from kindle_paths import CODE_ROOT, TOOLS
+    job = args.job.resolve()
+    marker = job / 'fetch.json'
+    selection = {'comic': args.comic, 'group': args.group, 'limit': args.limit,
+                 'title': args.title, 'authors': args.author, 'profile': args.profile,
+                 'direction': args.direction, 'crop': args.crop, 'upscale': args.upscale,
+                 'max_pages': args.max_pages, 'max_mib': args.max_mib}
+    if marker.exists():
+        saved = read_json(marker)
+        if saved['selection'] != selection:
+            raise ValueError('The source selection changed. Use a new job directory.')
+        if (job / 'workflow.json').is_file():
+            return False
+    elif any(item.name != '.pipeline.lock' for item in job.iterdir()):
+        raise ValueError('Use a new directory for this download.')
+    backend = load_backend(CODE_ROOT / 'vendor/copymanga/copymanga_downloader.py')
+    domain = copymanga_api_domain(TOOLS / 'manga-loader-skill/config/settings.json')
+    command = ['--api-domain', domain, 'download-group', args.comic, '--group', args.group,
+               '--output-root', str(job / 'downloads'), '--skip-existing', '--image-workers', str(args.image_workers)]
+    if args.limit is not None:
+        command += ['--limit', str(args.limit)]
+    options = backend.build_parser().parse_args(command)
+    try:
+        info = backend.get_comic(args.comic, domain, backend.request_options(options))
+        comic = info.get('comic') or {}
+        if comic.get('path_word', args.comic) != args.comic or args.group not in backend.comic_group_map(info):
+            raise ValueError('The selected comic or group could not be confirmed.')
+        args.title = args.title or comic.get('name')
+        args.author = args.author or [a['name'] for a in comic.get('author') or [] if isinstance(a, dict) and a.get('name')]
+        if not args.title or not args.author:
+            raise ValueError('Provide the missing --title or --author before downloading.')
+        receipt = {'selection': selection, 'title': args.title, 'authors': args.author}
+        if marker.exists() and any(saved[key] != receipt[key] for key in receipt):
+            raise ValueError('The comic metadata changed. Use a new job directory.')
+        write_json(marker, {**receipt, 'state': 'downloading'})
+        args.input = download(backend, options, info)
+        write_json(marker, {**receipt, 'state': 'downloaded', 'input': str(args.input)})
+        return True
+    except backend.ApiRequestError as error:
+        raise ValueError('Source request failed: ' + str(error)) from error
 
 
 def main():
@@ -66,7 +225,13 @@ def main():
     args, remaining = bootstrap.parse_known_args()
     backend = load_backend(args.backend_file.resolve(strict=True))
     options = backend.build_parser().parse_args(remaining)
-    return options.func(options)
+    try:
+        if options.command in ('download-group', 'download-chapter'):
+            download(backend, options)
+            return 0
+        return options.func(options)
+    except (OSError, ValueError, backend.ApiRequestError) as error:
+        raise SystemExit(str(error)) from error
 
 
 if __name__ == '__main__':

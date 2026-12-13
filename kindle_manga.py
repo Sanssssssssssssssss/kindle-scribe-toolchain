@@ -39,7 +39,8 @@ def add_manga_commands(sub):
     loader.add_argument('arguments', nargs=argparse.REMAINDER)
     source = actions.add_parser('source', help='调用现有轻量后端获取章节和页图')
     source.add_argument('arguments', nargs=argparse.REMAINDER)
-    pipeline = actions.add_parser('pipeline', help='从下载的章节或本地漫画建立可恢复的合订任务')
+    pipeline = actions.add_parser('pipeline', add_help=False, help='从下载的章节或本地漫画建立可恢复的合订任务')
+    pipeline.add_argument('-h', '--help', action='store_true', dest='pipeline_help')
     pipeline.add_argument('arguments', nargs=argparse.REMAINDER)
     organize = actions.add_parser('organize', help='从已校验的书库归档整理 Scribe 漫画')
     organize.add_argument('arguments', nargs=argparse.REMAINDER)
@@ -66,7 +67,7 @@ def run_manga(args, root):
     action = args.manga_action
     if action == 'pipeline':
         from kindle_workflow import main
-        return main(args.arguments)
+        return main(['--help'] if args.pipeline_help else args.arguments)
 
     if action == 'organize':
         return subprocess.call([sys.executable, str(CODE_ROOT / 'kindle_bundles.py'), *args.arguments],

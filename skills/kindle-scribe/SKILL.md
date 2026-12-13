@@ -10,10 +10,10 @@ description: 通过命令行查找漫画、整理分册和超分，向 Kindle Sc
 ## 想看漫画
 
 1. 用 `reading find <书名>` 和本机目录检查已有版本，避免重复。
-2. 用 `manga search <书名>`、`manga source comic <标识> --json`、`manga source chapters <标识> --group default --json` 核对作品、作者、章节和版本。来源依赖当前站点；网络失败时报告具体步骤，保留任务，不把空结果当作已下载。
-3. 登记 `reading want`；取得个人文件或用户选择来源的页图后，用 `manga pipeline plan` 建立任务。实际命令见 [漫画流程](references/manga.md)。涉及付费渠道时提供版本和购买方式，取得文件后继续。
+2. 用 `manga search <书名>` 和 `manga source comic <标识> --json` 确认作者、正篇与版本。需要逐话核对时才查 `manga source chapters <标识> --group default --json`，避免重复查询。
+3. 登记 `reading want`。选定来源后优先用 `manga pipeline fetch <标识> --group <版本> --job <任务目录>` 一次完成下载、合订和校验。任务中断时重用同一目录和参数。已有个人文件时用 `manga pipeline plan`。见 [漫画流程](references/manga.md)。涉及付费渠道时提供版本和购买方式，取得文件后继续。
 4. 默认 Scribe 1/2 用 `KS`，新型号先核对配置。按原页序处理，默认向左划下一页，作者和封面写入成品。超分需要明确请求或源页分辨率偏低；说明是否做过裁边，保留原文件。
-5. 先 `build`，核对分册、页数、目录、作者、封面和方向；再按用户已授权范围 `install`。每本 USB 回读成功才记为已传入。
+5. 用户已要求传入并分类时，给 `fetch` 或已规划任务的 `run` 加 `--install --tags`。本地构建通过后再写 USB，每本回读后再发标签。用 `status` 查进度，已完成的阶段直接复用。
 
 ## 整理与标签
 

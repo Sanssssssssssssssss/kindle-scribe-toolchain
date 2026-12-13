@@ -1,6 +1,7 @@
 """Account collection reads can lag behind successful writes for several requests."""
 
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -45,19 +46,39 @@ class BundleTagTest(unittest.TestCase):
             root = Path(directory)
             job = root / 'job'
             job.mkdir()
-            (job / 'workflow.json').write_text(json.dumps({'operation': 'add'}))
-            (job / 'build-results.json').write_text(json.dumps([{'id': 'one','verified':True}, {'id': 'two','verified':True}]))
-            (job / 'install-complete.json').write_text(json.dumps({'source_files': 0, 'books': 2}))
+            chapters = [{'number': i, 'label': name} for i, name in enumerate(['one','two'], 1)]
+            profile = {'operation': 'add', 'series': 'Comic', 'chapters': chapters}
+            profile['source_hash'] = sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
+            built, installed = [], []
+            for i, chapter in enumerate(chapters, 1):
+                name = chapter['label']
+                source = f'local/{i:05d}/{name}'
+                built.append({'number': i, 'id': name, 'verified': True, 'series': 'Comic', 'title': name,
+                              'file': name + '.mobi', 'bytes': 8, 'sha256': name,
+                              'source_books': [{'path': source, 'area': 'local'}], 'source_paths': [source]})
+                installed.append({'id': name, 'sha256': name, 'bytes': 8, 'cover_verified': True,
+                                  'kindle_path': 'documents/KindleTool/Comic/' + name + '.mobi'})
+            for filename, contents in {
+                    'workflow': profile, 'build-results': built, 'build-complete': {'books': 2, 'source_files': 2},
+                    'device-results': installed, 'device-audit': {'state': 'verified', 'device_id': 'test'},
+                    'device-after': {'device_id': 'test', 'books': [
+                        {'path': row['kindle_path'], 'bytes': 8} for row in installed]},
+                    'install-complete': {'source_files': 0, 'books': 2, 'device_id': 'test'}}.items():
+                (job / (filename + '.json')).write_text(json.dumps(contents))
             (job / 'collections-before.json').write_text(json.dumps([{'collectionId': 'c', 'size': 16}]))
             client = DelayedAccount()
-            books = [{'id': 'native-one'}, {'id': 'native-two'}]
-            values = ({'c': ['native-one', 'native-two']}, books, {'c': {'name': 'Comic'}})
-            with patch.object(account, 'ROOT', root), patch.object(account, 'local_books', return_value=books), \
-                    patch.object(account, 'assignments', return_value=values), \
-                    patch.object(account, 'session', return_value=nullcontext((client, 'login'))), \
+            client.collections = lambda: [{'collectionId': 'c', 'name': 'Comic'}]
+            with patch.object(account, 'ROOT', root), \
+                    patch.object(account, 'session', return_value=nullcontext((client, 'login'))) as connect, \
                     patch.object(account, 'sleep'), patch('builtins.print'):
                 account.apply_tags(job, False)
-            self.assertEqual(client.added, [['native-one', 'native-two']])
+                account.apply_tags(job, False)
+                self.assertEqual(client.reads, 12)
+                (job / 'device-results.json').write_text(json.dumps(installed[:1]))
+                with self.assertRaisesRegex(ValueError, 'installed volumes'):
+                    account.apply_tags(job, False)
+                self.assertEqual(connect.call_count, 2)
+            self.assertEqual(client.added, [['one', 'two']])
             receipt = json.loads((job / 'tags-complete.json').read_text(encoding='utf-8'))
             self.assertEqual(receipt['books'], 2)
             self.assertFalse(receipt['device_verified'])

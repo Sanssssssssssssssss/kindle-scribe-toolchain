@@ -13,6 +13,6 @@ python skills/kindle-scribe/scripts/kindle.py doctor
 
 本机配置位于 `%LOCALAPPDATA%/KindleTool/settings.json`。`KINDLETOOL_CONFIG` 可覆盖配置文件，`KINDLETOOL_HOME` 覆盖数据根目录，`KINDLETOOL_TOOLS` 覆盖依赖目录。兼容旧的 `KINDLETOOL_ROOT` 数据目录设置。账号登录在独立的浏览器资料中保存，不出现在发布包。
 
-插件根目录包含可移植 `plugin.json`、兼容的 `.codex-plugin/plugin.json` 和技能。通过支持的 Codex CLI 可用 `codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.0.0` 跟踪版本；桌面端重新载入后从对应来源安装。单独 skill 可由 bootstrap 安装，无需 Computer Use。
+插件根目录包含可移植 `plugin.json`、兼容的 `.codex-plugin/plugin.json` 和技能。通过支持的 Codex CLI 可用 `codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.1.0` 跟踪版本。桌面端重新载入后从对应来源安装。单独 skill 可由 bootstrap 安装，无需 Computer Use。
 
 更新时先查看版本说明，再切换发布标签并运行 bootstrap。数据目录独立于插件缓存，升级不会迁移书库。依赖缺失、源站不可用、USB 未连接和设备界面未验证应分别报告。

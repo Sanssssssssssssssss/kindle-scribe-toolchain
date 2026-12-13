@@ -98,6 +98,18 @@ class CleanupTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'checksum'):
                 tags.archived_books(root, registry)
 
+    def test_a_restored_copy_is_not_retired_using_its_older_archive(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = self.registry(root)
+            (root / 'reading').mkdir()
+            path = 'documents/Done.mobi'
+            queue = {'want': [{'status': 'sent', 'device_id': 'device', 'device_paths': [path]}],
+                     'finished': [{'device_id': 'device', 'books': [
+                         {'path': path, 'status': 'removed', 'backup_id': 'prior-archive'}]}]}
+            (root / 'reading/state.json').write_text(json.dumps(queue))
+            self.assertEqual(tags.archived_books(root, registry), {})
+
     def test_resume_after_rename_does_not_delete_or_duplicate_remaining_members(self):
         with TemporaryDirectory() as directory:
             root=Path(directory)

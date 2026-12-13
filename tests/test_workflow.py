@@ -5,14 +5,75 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from kindle_registry import merge
-from kindle_workflow import check_inputs, extract_archive, plan, source_chapters
+from kindle_workflow import (check_inputs, convert_chapter, digest, extract_archive, install_job,
+                             main, plan, read_profile, source_chapters, verify_inventory)
 from kindle_bundles import plan_series
 
 
 class WorkflowTest(unittest.TestCase):
+    def test_orphaned_output_is_not_used_after_a_crash(self):
+        with TemporaryDirectory() as tmp:
+            job = Path(tmp)
+            orphan = job / 'chapters/00001/output/chapter.epub'
+            orphan.parent.mkdir(parents=True)
+            orphan.write_bytes(b'partial old file')
+            source = job / 'original.cbz'
+            source.write_bytes(b'fixture')
+            chapter = {'number': 1, 'label': 'one', 'files': [{'file': str(source), 'sha256': digest(source)}]}
+            profile = {'profile': 'KS', 'crop': 0, 'authors': ['Tester'], 'upscale': False}
+
+            def render(options, log):
+                folder = Path(options[options.index('--output') + 1])
+                (folder / 'chapter.epub').write_bytes(b'fresh conversion')
+
+            with patch('kindle_workflow.kcc_command', return_value=['kcc']):
+                output = convert_chapter(job, profile, chapter, render)
+                self.assertEqual(output.read_bytes(), b'fresh conversion')
+                self.assertEqual(next(output.parent.glob('unverified-*')).read_bytes(), b'partial old file')
+                output.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'cached chapter'):
+                    convert_chapter(job, profile, chapter, render)
+            self.assertEqual(source.read_bytes(), b'fixture')
+
+    def test_changed_manifest_or_added_page_is_rejected_before_conversion(self):
+        with TemporaryDirectory() as tmp:
+            job = Path(tmp) / 'job'
+            pages = Path(tmp) / 'pages'
+            pages.mkdir()
+            (pages / '1.jpg').write_bytes(b'one')
+            main(['plan', '--input', str(pages), '--title', 'Fixture', '--author', 'Author', '--job', str(job)])
+            profile = read_profile(job)
+            (pages / '2.jpg').write_bytes(b'two')
+            with self.assertRaisesRegex(ValueError, 'page order changed'):
+                check_inputs(profile)
+            profile['direction'] = 'rtl'
+            (job / 'workflow.json').write_text(json.dumps(profile))
+            with self.assertRaisesRegex(ValueError, 'conversion options'):
+                read_profile(job)
+
+    def test_insufficient_capacity_and_missing_volumes_stop_before_usb_write(self):
+        book = {'id': 'one', 'series': 'Comic', 'title': 'First', 'file': 'First.mobi',
+                'bytes': 100, 'sha256': 'first'}
+        inventory = {'device_id': 'test', 'free_bytes': 100_000_001, 'books': []}
+        receipt = {'id': 'one', 'kindle_path': 'documents/KindleTool/Comic/First.mobi', 'bytes': 100,
+                   'cover_verified': True, 'sha256': 'first'}
+        with TemporaryDirectory() as tmp, patch('kindle_workflow.checked_build', return_value=[book]), \
+                patch('kindle.reading_device', return_value=inventory), patch('subprocess.run') as send:
+            with self.assertRaisesRegex(ValueError, 'Insufficient'):
+                install_job(Path(tmp))
+            send.assert_not_called()
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            verify_inventory([book], [receipt], inventory, 'test')
+        inventory['books'] = [{'path': receipt['kindle_path'], 'bytes': 100}]
+        with self.assertRaisesRegex(ValueError, 'device'):
+            verify_inventory([book], [receipt], inventory, 'other')
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            verify_inventory([book], [{**receipt, 'sha256': 'wrong'}], inventory, 'test')
+
     def test_book_identity_survives_converter_zip_metadata_changes(self):
         source={'label':'卷01','pages':2,'resource_bytes':100,'metadata':{},
                 'source':{'sha256':'first-epub-bytes','identity_sha256':'same-original-pages'},

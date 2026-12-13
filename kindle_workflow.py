@@ -7,7 +7,8 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
-import sys
+from tempfile import TemporaryDirectory
+from time import perf_counter
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 from uuid import uuid4
@@ -24,6 +25,15 @@ PACKAGES = {'.epub', '.cbz', '.zip', '.cbr', '.cb7', '.pdf'}
 def digest(path):
     with Path(path).open('rb') as stream:
         return file_digest(stream, 'sha256').hexdigest()
+
+
+def read_profile(job):
+    profile = read_json(job / 'workflow.json')
+    fields = {key: value for key, value in profile.items() if key != 'source_hash'}
+    if (not profile.get('chapters') or profile.get('operation') != 'add' or
+            sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest() != profile.get('source_hash')):
+        raise ValueError('The planned inputs or conversion options changed. Use a new job directory.')
+    return profile
 
 
 def extract_archive(source, destination, max_bytes=4 * 1024**3):
@@ -77,85 +87,173 @@ def kcc_command():
     return [str(python), str(script)]
 
 
-def source_chapters(source):
+def source_files(source):
+    """Scan the resolved root once. Never descend into linked directories."""
+    pending = [source]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.is_junction():
+                    raise ValueError('A source link may escape the selected comic directory: ' + entry.name)
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path)
+
+
+def source_chapters(source, *, download_hashes=None):
+    from kindle_source import CHAPTER, GROUP
     source = source.resolve(strict=True)
     if source.is_file():
         if source.suffix.casefold() not in PACKAGES:
             raise ValueError('Use an image directory, CBZ, EPUB, CBR, CB7, or PDF.')
         return [(source.stem, [source])]
     grouped = {}
-    for path in source.rglob('*'):
-        if path.is_file() and path.suffix.casefold() in IMAGES | PACKAGES:
-            if not path.resolve().is_relative_to(source):
-                raise ValueError('A source link escapes the selected comic directory.')
-            if path.suffix.casefold() in PACKAGES:
-                grouped[path] = [path]
+    downloads = {}
+    groups = {}
+    for path in source_files(source):
+        if path.name in (CHAPTER, GROUP):
+            receipt = read_json(path)
+            if receipt.get('state') != 'complete':
+                raise ValueError('Incomplete download. Resume without --max-images before planning: ' + str(path.parent))
+            if path.name == CHAPTER:
+                downloads[path.parent] = receipt
             else:
-                grouped.setdefault(path.parent, []).append(path)
+                groups[path.parent] = receipt
+        elif path.suffix.casefold() in PACKAGES:
+            grouped[path] = [path]
+        elif path.suffix.casefold() in IMAGES:
+            grouped.setdefault(path.parent, []).append(path)
+    for directory, group in groups.items():
+        chapters = {d.name: row['uuid'] for d, row in downloads.items() if d.parent == directory}
+        if chapters != group['chapters'] or any(d.is_relative_to(directory) and
+                (d.parent != directory or d not in downloads) for d in grouped):
+            raise ValueError('The source group has missing or unrelated chapters. Check the download selection.')
+    if len(groups) > 1:
+        raise ValueError('Select one downloaded chapter group at a time to avoid mixing editions.')
+    for folder, row in downloads.items():
+        files = grouped.get(folder, [])
+        if len(files) != row['pages'] or {p.name for p in files} != row['files'].keys():
+            raise ValueError('The downloaded page list changed: ' + str(folder))
+        if download_hashes is not None:
+            download_hashes.update({p: row['files'][p.name] for p in files})
     if not grouped:
         raise ValueError('No comic pages or packages were found.')
     for files in grouped.values():
         names = [path.stem.casefold() for path in files]
         if len(names) != len(set(names)):
             raise ValueError('Multiple source formats occupy the same page number; select one source version.')
-    return [(key.stem if key.is_file() else key.name, sorted(files, key=lambda p: natural_key(p.name)))
-            for key, files in sorted(grouped.items(), key=lambda row: natural_key(str(row[0].relative_to(source))))]
+    chapters = []
+    for key in sorted(grouped, key=lambda path: natural_key(str(path.relative_to(source)))):
+        label = key.stem if key.is_file() else key.name
+        if key in downloads:
+            # The source prefixes folder names with a sorting index, separate from the title.
+            prefix, _, title = label.partition(' ')
+            if prefix.isdecimal() and title:
+                label = title
+        chapters.append((label, sorted(grouped[key], key=lambda path: natural_key(path.name))))
+    return chapters
 
 
 def plan(args):
     job = args.job.resolve()
+    source = args.input.resolve(strict=True)
+    if source.is_dir() and job.is_relative_to(source):
+        raise ValueError('Keep the job directory outside the source tree.')
+    if not args.title.strip() or any(not author.strip() for author in args.author):
+        raise ValueError('The series and each author must have a name.')
     if args.max_pages < 1 or args.max_mib < 1:
         raise ValueError('Page and size budgets must be positive.')
     chapters = []
-    for index, (label, files) in enumerate(source_chapters(args.input), 1):
-        entries = [{'file': str(path.resolve()), 'sha256': digest(path), 'bytes': path.stat().st_size}
-                   for path in files]
+    known = {}
+    for index, (label, files) in enumerate(source_chapters(args.input, download_hashes=known), 1):
+        entries = []
+        for path in files:
+            checksum = digest(path)
+            if path in known and known[path] != checksum:
+                raise ValueError('A downloaded page failed checksum verification: ' + str(path))
+            entries.append({'file': str(path), 'sha256': checksum, 'bytes': path.stat().st_size})
         chapters.append({'number': index, 'label': label, 'files': entries})
     profile = {'schema_version': 1, 'operation': 'add', 'series': ebook_name(args.title),
                'authors': args.author, 'profile': args.profile, 'direction': args.direction,
                'crop': args.crop, 'upscale': args.upscale, 'max_pages': args.max_pages,
                'max_bytes': args.max_mib * 1024**2, 'chapters': chapters}
-    profile['source_hash'] = sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
     previous = job / 'workflow.json'
-    if previous.exists() and read_json(previous) != profile:
-        raise ValueError('The task configuration or source files changed. Use a new job directory.')
-    write_json(previous, profile)
-    print(json.dumps({'state': 'planned', 'chapters': len(chapters), 'job': str(job)}, ensure_ascii=False))
+    saved = read_profile(job) if previous.exists() else None
+    if not saved or 'input' in saved:
+        profile['input'] = str(source)
+    profile['source_hash'] = sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
+    if saved:
+        if saved != profile:
+            raise ValueError('The task configuration or source files changed. Use a new job directory.')
+    else:
+        allowed = {'.pipeline.lock'}
+        if getattr(args, 'action', None) == 'fetch':
+            allowed.update({'fetch.json', 'downloads'})
+        if job.exists() and any(item.name not in allowed for item in job.iterdir()):
+            raise ValueError('Use an empty directory for a new comic job.')
+        write_json(previous, profile)
+    print(json.dumps({'state': 'planned', 'chapters': len(chapters), 'job': str(job)}, ensure_ascii=False), flush=True)
 
 
 def check_inputs(profile):
+    if 'input' in profile:
+        live = [(label, [str(path) for path in files])
+                for label, files in source_chapters(Path(profile['input']))]
+        expected = [(c['label'], [row['file'] for row in c['files']]) for c in profile['chapters']]
+        if live != expected:
+            raise ValueError('The chapter list or page order changed. Use a new job directory.')
     for chapter in profile['chapters']:
         for row in chapter['files']:
             if digest(row['file']) != row['sha256']:
                 raise ValueError('A source file changed after the job was planned: ' + row['file'])
 
 
-def convert_chapter(job, profile, chapter):
+def convert_chapter(job, profile, chapter, render=None):
     stage = job / 'chapters' / f'{chapter["number"]:05d}'
     package = stage / 'output' / 'chapter.epub'
     proof = stage / 'conversion.json'
     if proof.exists():
         saved = read_json(proof)
-        if saved['inputs'] != chapter['files'] or digest(package) != saved['sha256']:
+        if (saved['inputs'] != chapter['files'] or digest(package) != saved['sha256'] or
+                saved.get('source_hash', profile.get('source_hash')) != profile.get('source_hash')):
             raise ValueError('The cached chapter differs from its input or output receipt.')
         return package
     stage.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=stage, prefix='.work-') as scratch:
+        fresh = render_chapter(Path(scratch), stage / 'conversion.log', profile, chapter, render)
+        package.parent.mkdir(exist_ok=True)
+        if package.exists():
+            # A crash between the previous conversion and its receipt left an untrusted file.
+            package.rename(package.with_name('unverified-' + uuid4().hex + '.epub'))
+        fresh.rename(package)
+    write_json(proof, {'inputs': chapter['files'], 'sha256': digest(package),
+                       'source_hash': profile.get('source_hash')})
+    return package
+
+
+def render_chapter(stage, log_path, profile, chapter, render):
     input_dir = stage / 'input'
-    input_dir.mkdir(exist_ok=True)
+    input_dir.mkdir()
     first = Path(chapter['files'][0]['file'])
     if len(chapter['files']) == 1 and first.suffix.casefold() in PACKAGES:
         copied = input_dir / ('source' + first.suffix)
         shutil.copyfile(first, copied)
+        if digest(copied) != chapter['files'][0]['sha256']:
+            raise ValueError('The source package changed while staging.')
         source = copied
     else:
         from PIL import Image
         for index, row in enumerate(chapter['files'], 1):
             original = Path(row['file'])
-            with Image.open(original) as image:
+            copied = input_dir / f'{index:06d}{original.suffix.lower()}'
+            shutil.copyfile(original, copied)
+            if digest(copied) != row['sha256']:
+                raise ValueError('A source page changed while staging.')
+            with Image.open(copied) as image:
                 image.load()
                 if getattr(image, 'n_frames', 1) != 1:
                     raise ValueError('Animated source pages require an explicit frame selection.')
-            shutil.copyfile(original, input_dir / f'{index:06d}{original.suffix.lower()}')
         source = input_dir
     environment = {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'TEMP':str(stage), 'TMP':str(stage)}
     if (TOOLS / '7zip' / '7z.exe').exists():
@@ -163,25 +261,77 @@ def convert_chapter(job, profile, chapter):
     kcc = kcc_command()
     if profile['upscale']:
         from kindle_upscale import upscale_pages
-        source = upscale_pages(ROOT, source, stage / 'upscale' / uuid4().hex, kcc, environment, profile['profile'])
+        source = upscale_pages(ROOT, source, stage / 'upscale', kcc, environment, profile['profile'],
+                               staged_images=source.is_dir())
     output = stage / 'output'
     output.mkdir(exist_ok=True)
-    command = [*kcc, '--profile', profile['profile'], '--format', 'EPUB', '--nokepub', '--tempdir',
+    options = ['--profile', profile['profile'], '--format', 'EPUB', '--nokepub', '--tempdir',
                '--cropping', str(profile['crop']), '--splitter', '1', '--title', chapter['label'],
                '--author', ' & '.join(profile['authors']), '--language', 'zh',
                '--output', str(output), '--filename', 'chapter', str(source)]
-    with (stage / 'conversion.log').open('w', encoding='utf-8') as log:
-        subprocess.run(command, check=True, env=environment, stdout=log, stderr=subprocess.STDOUT)
-    if not package.is_file():
-        raise ValueError('KCC did not produce the expected chapter EPUB. See conversion.log.')
-    write_json(proof, {'inputs': chapter['files'], 'sha256': digest(package)})
+    with log_path.open('w', encoding='utf-8') as log:
+        if render is None:
+            subprocess.run([*kcc, *options], check=True, env=environment, stdout=log, stderr=subprocess.STDOUT)
+        else:
+            render(options, log)
+    package = output / 'chapter.epub'
+    if list(output.glob('*.epub')) != [package]:
+        raise ValueError('KCC did not produce exactly one chapter EPUB. See ' + str(log_path))
     return package
 
 
+def checked_build(job, profile=None, *, verify_files=False):
+    """Bind the complete ordered build to the plan before reuse or a device write."""
+    profile = profile or read_profile(job)
+    finish = job / 'build-complete.json'
+    if not finish.is_file():
+        raise ValueError('Complete the build before installing books.')
+    receipt = read_json(finish)
+    results = job / 'build-results.json'
+    if 'results_sha256' in receipt and (receipt['source_hash'] != profile['source_hash']
+            or digest(results) != receipt['results_sha256']):
+        raise ValueError('The build receipt no longer matches the plan or the book list.')
+    books = read_json(results)
+    expected = [f'local/{c["number"]:05d}/{c["label"]}' for c in profile['chapters']]
+    paths = [source['path'] for book in books for source in book['source_books']]
+    if (not books or len(books) != receipt['books'] or len(expected) != receipt['source_files']
+            or len({row['id'] for row in books}) != len(books) or paths != expected):
+        raise ValueError('The build does not match the planned chapters and volumes.')
+    for number, book in enumerate(books, 1):
+        if (book['number'] != number or book['series'] != profile['series'] or not book.get('verified')
+                or any(row['area'] != 'local' for row in book['source_books'])
+                or book['source_paths'] != [row['path'] for row in book['source_books']]):
+            raise ValueError('Refusing to use an incomplete or unrelated comic volume.')
+        if verify_files:
+            if digest(book['file']) != book['sha256']:
+                raise ValueError('A compiled bundle differs from its verification receipt.')
+            if 'cover_sha256' in book and digest(book['cover']) != book['cover_sha256']:
+                raise ValueError('The compiled cover differs from its verification receipt.')
+            for row in book['source_books']:
+                if digest(row['local_file']) != row['sha256']:
+                    raise ValueError('The cached chapter differs from its verification receipt.')
+    return books
+
+
 def build_job(job, workers=2):
-    profile = read_json(job / 'workflow.json')
+    from kindle_kcc import batch_images
+    started = perf_counter()
+    profile = read_profile(job)
     check_inputs(profile)
+    if (job / 'build-complete.json').exists() and 'results_sha256' in read_json(job / 'build-complete.json'):
+        books = checked_build(job, profile, verify_files=True)
+        summary = {'chapters': len(profile['chapters']), 'converted': 0, 'reused': len(profile['chapters']),
+                   'image_workers': 0, 'verified_books': len(books), 'seconds': round(perf_counter() - started, 3)}
+        write_json(job / 'build-metrics.json', summary)
+        print(json.dumps(summary), flush=True)
+        return
+    pending = [c for c in profile['chapters']
+               if not (job / 'chapters' / f'{c["number"]:05d}' / 'conversion.json').is_file()]
+    images = [c['number'] for c in pending if Path(c['files'][0]['file']).suffix.lower() in IMAGES]
+    # Reserve the GPU for just one Waifu2x process at a time.
+    processes = batch_images(job, images, kcc_command(), 1 if profile['upscale'] else workers) if images else 0
     sources = []
+    prepared_chapters = []
     for chapter in profile['chapters']:
         package = convert_chapter(job, profile, chapter)
         identity = {'files': [row['sha256'] for row in chapter['files']], 'label':chapter['label'],
@@ -192,37 +342,92 @@ def build_job(job, workers=2):
                'bytes': package.stat().st_size, 'encryption': 0, 'authors': profile['authors'],
                'identity_sha256':sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()}
         prepared = prepare_source(job, row)
+        if (Path(chapter['files'][0]['file']).suffix.lower() in IMAGES
+                and prepared['pages'] != len(chapter['files'])):
+            raise ValueError('The converted page count differs from the input: ' + chapter['label'])
         prepared.update(label=chapter['label'], authors=profile['authors'], source=row)
         if prepared['pages'] > profile['max_pages'] or prepared['resource_bytes'] > profile['max_bytes']:
             raise ValueError('A chapter exceeds the stability budget; split this source into smaller chapters.')
         write_json(job / 'unpacked' / row['sha256'][:16] / 'source.json', prepared)
         sources.append(row)
+        prepared_chapters.append(prepared)
     write_json(job / 'source-review.json', [{'series': profile['series'], 'files': sources}])
     (job / 'backup-index.jsonl').write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in sources), encoding='utf-8')
     write_json(job / 'backup-progress.json', {'state': 'all_books_archived', 'operation': 'add',
                                             'source_files_removed': 0})
-    build(job, False, workers)
+    build(job, False, workers, workflow_sources=prepared_chapters)
+    books = checked_build(job, profile)
+    summary = {'chapters': len(sources), 'converted': len(pending), 'reused': len(sources) - len(pending),
+               'image_workers': processes, 'verified_books': len(books), 'seconds': round(perf_counter() - started, 3)}
+    write_json(job / 'build-metrics.json', summary)
+    print(json.dumps(summary), flush=True)
+
+
+def verify_inventory(books, installed, inventory, device_id, *, partial=False):
+    expected = {row['id']: row for row in books}
+    actual = {row['id'] for row in installed}
+    if (len(actual) != len(installed) or not actual <= expected.keys() or
+            (not partial and actual != expected.keys()) or inventory['device_id'] != device_id):
+        raise ValueError('The installed volumes or device differ from the build.')
+    sizes = {row['path']: row['bytes'] for row in inventory['books']}
+    for row in installed:
+        book = expected[row['id']]
+        path = 'documents/KindleTool/' + book['series'] + '/' + Path(book['file']).name
+        if (row['kindle_path'] != path or sizes.get(path) != book['bytes'] or row['bytes'] != book['bytes']
+                or not row.get('cover_verified') or row['sha256'] != book['sha256']):
+            raise ValueError('The independent device inventory or USB receipt differs from ' + book['title'])
+
+
+def checked_install(job):
+    books = checked_build(job)
+    audit = read_json(job / 'device-audit.json')
+    complete = read_json(job / 'install-complete.json')
+    if (audit['state'] != 'verified' or audit['device_id'] != complete['device_id']
+            or complete['books'] != len(books) or complete['source_files'] != 0):
+        raise ValueError('The USB installation lacks an independent device check.')
+    installed = read_json(job / 'device-results.json')
+    verify_inventory(books, installed, read_json(job / 'device-after.json'), complete['device_id'])
+    return installed, complete['device_id']
 
 
 def install_job(job):
     from kindle import calibre, reading_device
+    books = checked_build(job)
     before = reading_device('inventory', '--limit', '0')
     expected = job / 'device-before.json'
     if expected.exists() and read_json(expected)['device_id'] != before['device_id']:
         raise ValueError('This job is already bound to a different device.')
     if not expected.exists():
         write_json(expected, before)
+    if (job / 'device-results.json').exists():
+        prior = read_json(job / 'device-results.json')
+        verify_inventory(books, prior, before, before['device_id'], partial=True)
+        if len(prior) == len(books) and (job / 'device-audit.json').exists():
+            checked_install(job)
+            link_reading_request(job, prior, before['device_id'])
+            print(json.dumps({'previously_verified': len(prior), 'uploaded': 0}))
+            return
+    present = {row['path']: row['bytes'] for row in before['books']}
+    required = 0
+    for book in books:
+        target = 'documents/KindleTool/' + book['series'] + '/' + Path(book['file']).name
+        if target not in present:
+            required += book['bytes']
+        elif present[target] != book['bytes']:
+            raise ValueError('A different file occupies the destination: ' + target)
+        if 'cover_sha256' in book and digest(book['cover']) != book['cover_sha256']:
+            raise ValueError('The prepared cover no longer matches the verified book.')
+    if required and before['free_bytes'] < required + 100_000_000:
+        raise ValueError('Insufficient Kindle space for all remaining volumes and the free space reserve.')
     subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_bundle_device.py'),
                     '--', 'install', str(job)], check=True)
     after = reading_device('inventory', '--limit', '0')
     installed = read_json(job / 'device-results.json')
-    if (after['device_id'] != before['device_id'] or
-            not {row['kindle_path'] for row in installed} <= {row['path'] for row in after['books']}):
-        raise ValueError('The independent device inventory does not contain the installed books.')
+    verify_inventory(books, installed, after, before['device_id'])
     write_json(job / 'device-after.json', after)
     write_json(job / 'device-audit.json', {'state': 'verified', 'after_books': after['book_count'],
                'free_bytes': after['free_bytes'], 'device_id': after['device_id'], 'added_books': len(installed)})
-    link_reading_request(job, installed, after['device_id'])
+    link_reading_request(job, *checked_install(job))
 
 
 def link_reading_request(job, installed, device_id):
@@ -254,39 +459,77 @@ def link_reading_request(job, installed, device_id):
         write_json(job / 'queue-link.json', {'state': 'linked', 'requests': linked})
 
 
-def main(arguments=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    actions = parser.add_subparsers(dest='action', required=True)
-    create = actions.add_parser('plan', help='Plan local comic files without altering the device')
-    create.add_argument('--input', type=Path, required=True)
-    create.add_argument('--title', required=True)
-    create.add_argument('--author', action='append', required=True)
+def plan_options(create, required):
+    create.add_argument('--title', required=required)
+    create.add_argument('--author', action='append', required=required)
     create.add_argument('--profile', choices=('KS', 'KS3', 'KSCS'), default='KS')
     create.add_argument('--direction', choices=('ltr', 'rtl'), default='ltr')
     create.add_argument('--crop', type=int, choices=(0, 1, 2), default=0)
     create.add_argument('--upscale', action='store_true')
     create.add_argument('--max-pages', type=int, default=900)
     create.add_argument('--max-mib', type=int, default=350)
+
+
+def main(arguments=None):
+    import msvcrt
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest='action', required=True)
+    create = actions.add_parser('plan', help='Plan local comic files without altering the device')
+    create.add_argument('--input', type=Path, required=True)
+    plan_options(create, True)
+    fetch = actions.add_parser('fetch', help='Download a selected series and build verified native volumes')
+    fetch.add_argument('comic', help='Exact source identifier from manga search')
+    fetch.add_argument('--group', default='default')
+    fetch.add_argument('--limit', type=int, help='Select only the first N whole chapters from the group')
+    fetch.add_argument('--image-workers', type=int, default=8)
+    plan_options(fetch, False)
     for action in ('build', 'install', 'tags', 'run', 'status', 'link-reading'):
-        command = actions.add_parser(action)
-        if action in ('build', 'run'):
+        actions.add_parser(action)
+    for action, command in actions.choices.items():
+        if action in ('build', 'run', 'fetch'):
             command.add_argument('--workers', type=int, default=2)
-        if action == 'run':
+        if action in ('run', 'fetch'):
             command.add_argument('--install', action='store_true')
             command.add_argument('--tags', action='store_true')
-    for command in actions.choices.values():
         command.add_argument('--job', type=Path, required=True)
     args = parser.parse_args(arguments)
     job = args.job.resolve()
+    if getattr(args, 'workers', 1) < 1 or getattr(args, 'image_workers', 1) < 1:
+        parser.error('Worker counts must be positive.')
+    if getattr(args, 'limit', None) is not None and args.limit < 1:
+        parser.error('--limit must be positive')
+    if getattr(args, 'max_pages', 1) < 1 or getattr(args, 'max_mib', 1) < 1:
+        parser.error('Page and size budgets must be positive.')
+    if (getattr(args, 'tags', False) and not args.install
+            and not (job / 'install-complete.json').is_file()):
+        parser.error('Use --install --tags together for a new job.')
+    if args.action == 'status':
+        return execute(args, job)
+    if args.action in ('plan', 'fetch'):
+        if args.action == 'plan' and job.is_relative_to(args.input.resolve(strict=True)):
+            parser.error('Keep the job outside the input directory.')
+        job.mkdir(parents=True, exist_ok=True)
+    with (job / '.pipeline.lock').open('a+b') as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise ValueError('Another process is working on this job.') from error
+        return execute(args, job)
+
+
+def execute(args, job):
+    if args.action == 'fetch':
+        from kindle_source import fetch_series
+        if fetch_series(args):
+            plan(args)
     if args.action == 'plan':
         plan(args)
-    elif args.action in ('build', 'run'):
-        if args.workers < 1:
-            parser.error('--workers must be positive')
+    elif args.action in ('build', 'run', 'fetch'):
         build_job(job, args.workers)
-        if args.action == 'run' and args.install:
+        if args.action != 'build' and args.install:
             install_job(job)
-        if args.action == 'run' and args.tags:
+        if args.action != 'build' and args.tags:
             from kindle_bundle_account import apply_tags
             apply_tags(job, False)
     elif args.action == 'install':
@@ -295,11 +538,11 @@ def main(arguments=None):
         from kindle_bundle_account import apply_tags
         apply_tags(job, False)
     elif args.action == 'link-reading':
-        installed = read_json(job / 'install-complete.json')
-        link_reading_request(job, read_json(job / 'device-results.json'), installed['device_id'])
+        link_reading_request(job, *checked_install(job))
     else:
-        for name in ('workflow.json', 'build-progress.json', 'build-complete.json',
-                     'install-complete.json', 'device-audit.json', 'tags-complete.json'):
+        for name in ('fetch.json', 'workflow.json', 'build-progress.json', 'build-complete.json',
+                     'build-metrics.json', 'install-complete.json', 'device-audit.json',
+                     'queue-link.json', 'tags-complete.json'):
             if (job / name).exists():
                 value = read_json(job / name)
                 if name == 'workflow.json':

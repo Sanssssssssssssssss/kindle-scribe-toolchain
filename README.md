@@ -19,15 +19,24 @@ python skills/kindle-scribe/scripts/kindle.py doctor
 
 ## 从漫画到设备
 
+先搜索，选定作品标识和版本。下例会下载选定分组并在电脑上生成已校验的合订本。完成后重复同一条 `fetch` 可离线校验，无需再次请求源站。
+
 ```powershell
 python kindle.py manga search '作品名'
 python kindle.py manga source comic '作品标识' --json
-python kindle.py manga source chapters '作品标识' --group default --json
-python kindle.py manga source download-group '作品标识' --group default --output-root 'inbox/pages' --skip-existing
-python kindle.py manga pipeline plan --input 'inbox/pages/所选作品' --title '作品名' --author '作者' --job 'reading/jobs/作品-v1'
-python kindle.py manga pipeline build --job 'reading/jobs/作品-v1'
-python kindle.py manga pipeline install --job 'reading/jobs/作品-v1'
-python kindle.py manga pipeline tags --job 'reading/jobs/作品-v1'
+python kindle.py manga pipeline fetch '作品标识' --group default --job 'reading/jobs/作品-v1'
+python kindle.py manga pipeline status --job 'reading/jobs/作品-v1'
+```
+
+如需同时传书和打标签，接好设备后在 `fetch` 后加 `--install --tags`。已经建好任务时，使用 `manga pipeline run --job <任务目录> --install --tags`。可用 `--limit 2` 只取前两章，完整版本另建任务。
+
+已有本地页图或压缩包时可以分步操作。
+
+```powershell
+python kindle.py manga pipeline plan --input 'inbox/pages/所选作品/正篇' --title '作品名' --author '作者' --job 'reading/jobs/本地作品'
+python kindle.py manga pipeline build --job 'reading/jobs/本地作品'
+python kindle.py manga pipeline install --job 'reading/jobs/本地作品'
+python kindle.py manga pipeline tags --job 'reading/jobs/本地作品'
 ```
 
 查找接口复用带来源记录的轻量适配器，源站域名可配置。章节和页面按数字排序；任务锁定源文件摘要，默认每本不超过 900 页、350 MiB 资源，保留作者、封面和章节目录。默认原页序、向左划下一页、无裁边；需要时在 `plan` 加 `--upscale`、`--crop 1`。单个章节超过预算会停止并要求先拆分。
@@ -54,7 +63,7 @@ python kindle.py device status
 根目录 `plugin.json` 是可移植插件清单，`.codex-plugin/plugin.json` 提供 Codex 兼容信息，`.agents/plugins/marketplace.json` 指向本插件。
 
 ```powershell
-codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.0.0
+codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.1.0
 ```
 
 桌面端重新载入后从该来源安装；bootstrap 也可独立安装 `kindle-scribe` skill。打包方式遵循 [OpenAI 插件文档](https://developers.openai.com/plugins/build/plugins)。
@@ -68,6 +77,7 @@ codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v
 ```powershell
 python -m unittest discover -s tests -p 'test_*.py'
 python scripts/smoke_native.py --output '<独立测试目录>'
+python scripts/benchmark_native.py --baseline '<旧版源码目录>' --output '<新测试目录>'
 python scripts/build_release.py --output '<发布目录>'
 ```
 

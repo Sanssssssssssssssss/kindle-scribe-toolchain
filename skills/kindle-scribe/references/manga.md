@@ -1,13 +1,28 @@
 # 漫画流程
 
-下列命令的入口为技能旁 `scripts/kindle.py`；源码 checkout 也可直接运行根目录 `kindle.py`。
+下列命令的入口为技能旁 `scripts/kindle.py`。源码环境也可直接运行根目录 `kindle.py`。
+
+## 从指定来源一次完成
 
 ```powershell
 python kindle.py manga search '作品名' --limit 5
 python kindle.py manga source comic '作品标识' --json
+python kindle.py manga pipeline fetch '作品标识' --group default --job 'reading/jobs/作品-v1'
+python kindle.py manga pipeline status --job 'reading/jobs/作品-v1'
+```
+
+`fetch` 自动使用来源的书名和作者。只选一个分组，正篇、外传、单行本分开处理。书名或作者需修正时用 `--title` 和可重复的 `--author`。原始页图保存在该任务的 `downloads`。可加 `--limit 2` 取前两章，报告实际范围。
+
+用户已授权传书和分类且设备已连接时，可直接加 `--install --tags`。下载中断时原命令续跑。已有 `workflow.json` 时可用 `run --job <目录>` 离线接着构建，USB 中断后可只运行 `install`，账号同步失败后可只运行 `tags`。加入新章节或改分组时使用新任务目录。
+
+普通页图默认两个转换进程，`--workers` 调节并行数，页图转换最多四个进程。超分时每次运行一个 GPU 任务。任务完成后重复构建会复核源页、章节、成品和封面的摘要，`build-metrics.json` 记录本次用时和复用量。
+
+## 分步与本地文件
+
+```powershell
 python kindle.py manga source chapters '作品标识' --group default --json
 python kindle.py manga source download-group '作品标识' --group default --output-root 'inbox/pages' --skip-existing
-python kindle.py manga pipeline plan --input 'inbox/pages/所选作品' --title '作品名' --author '作者' --job 'reading/jobs/作品-v1'
+python kindle.py manga pipeline plan --input 'inbox/pages/所选作品/正篇' --title '作品名' --author '作者' --job 'reading/jobs/作品-v1'
 python kindle.py manga pipeline build --job 'reading/jobs/作品-v1' --workers 2
 python kindle.py manga pipeline install --job 'reading/jobs/作品-v1'
 python kindle.py manga pipeline tags --job 'reading/jobs/作品-v1'

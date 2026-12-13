@@ -1,5 +1,6 @@
 """Retire native tag references only after a verified whole-book reading archive."""
 
+from collections import defaultdict
 from hashlib import file_digest
 from html import unescape
 from pathlib import Path, PurePosixPath
@@ -17,15 +18,20 @@ def archived_books(root, registry):
     state = root / 'reading' / 'state.json'
     if not state.exists():
         return {}
+    queue = read_json(state)
+    active = {(item.get('device_id'), path) for item in queue.get('want', [])
+              if item.get('status') in ('sent', 'on_device') for path in item.get('device_paths', [])}
+    indexed = defaultdict(list)
+    for row in registry['books']:
+        if row.get('collection_ids'):
+            indexed[Path(row['file']).name].append(row)
     ready = {}
-    for task in read_json(state).get('finished', []):
+    for task in reversed(queue.get('finished', [])):
         for book in task.get('books', []):
-            if book.get('status') != 'removed':
+            if book.get('status') != 'removed' or (task['device_id'], book['path']) in active:
                 continue
-            candidates = [row for row in registry['books'] if
-                          Path(row['file']).name == PurePosixPath(book['path']).name
-                          and row.get('collection_ids')]
-            if len(candidates) != 1:
+            candidates = indexed[PurePosixPath(book['path']).name]
+            if len(candidates) != 1 or candidates[0]['id'] in ready:
                 continue
             row = candidates[0]
             backup = (root / 'recovery' / book['backup_id']).resolve()

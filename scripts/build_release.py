@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from validate_package import ROOT, validate, validate_member
 
@@ -40,7 +40,9 @@ def main():
             hashes[name] = sha256(content).hexdigest()
     manifest = {**metadata, 'commit':commit, 'files':hashes, 'runtime_data_included':False}
     with ZipFile(temporary, 'a', compression=ZIP_DEFLATED) as archive:
-        archive.writestr(prefix+'SOURCE-MANIFEST.json', json.dumps(manifest, indent=2)+'\n')
+        # Reuse the Git commit timestamp so packaging twice does not change the digest.
+        entry = ZipInfo(prefix + 'SOURCE-MANIFEST.json', archive.infolist()[0].date_time)
+        archive.writestr(entry, json.dumps(manifest, indent=2)+'\n', compress_type=ZIP_DEFLATED)
     with ZipFile(temporary) as archive:
         assert all(sha256(archive.read(prefix+name)).hexdigest() == value for name,value in hashes.items())
     temporary.replace(target)

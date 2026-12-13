@@ -7,23 +7,30 @@ import sys
 
 
 SCREEN = {'KS': (1860, 2480), 'KS3': (1986, 2648), 'KSCS': (1986, 2648)}
-IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.jp2', '.avif'}
+IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.jp2', '.avif', '.bmp', '.tiff'}
 BATCH_SIZE = 32
 
 
-def upscale_pages(root, source, staging, kcc, env, profile):
+def upscale_pages(root, source, staging, kcc, env, profile, *, staged_images=False):
     try:
         from PIL import Image, ImageOps
     except ImportError as error:
         raise ValueError('漫画超分需要当前 Python 安装 Pillow。') from error
 
-    decoded = staging / 'decoded'
-    decoded.mkdir(parents=True)
-    subprocess.run([*kcc, str(source), '--profile', profile, '--format', 'CBZ', '--noprocessing',
-                    '--output', str(decoded), '--filename', 'pages'], check=True, env=env, stdout=sys.stderr)
-    pages = decoded / 'pages'
-    from kindle_workflow import extract_archive
-    extract_archive(decoded / 'pages.cbz', pages)
+    if staged_images:
+        # Only a disposable copy in the conversion workspace may be edited in place.
+        if source.resolve() != (staging.parent / 'input').resolve() or not source.is_dir():
+            raise ValueError('Expected isolated images in the chapter workspace.')
+        staging.mkdir()
+        pages = source
+    else:
+        decoded = staging / 'decoded'
+        decoded.mkdir(parents=True)
+        subprocess.run([*kcc, str(source), '--profile', profile, '--format', 'CBZ', '--noprocessing',
+                        '--output', str(decoded), '--filename', 'pages'], check=True, env=env, stdout=sys.stderr)
+        pages = decoded / 'pages'
+        from kindle_workflow import extract_archive
+        extract_archive(decoded / 'pages.cbz', pages)
     images = sorted(page for page in pages.rglob('*') if page.is_file() and page.suffix.lower() in IMAGES)
     if not images:
         raise ValueError('KCC 没有从这本漫画导出可处理的图片。')

@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kindle-scribe",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "通过 CLI 完成漫画查找、分册、超分、Scribe 传书、标签和阅读归档。"
 }

@@ -32,6 +32,9 @@ def await_install(job, watch):
     expected_books = len(built)
     if installed['source_files'] != expected_sources or installed['books'] != expected_books:
         raise ValueError('The finished installation differs from the task manifest.')
+    if workflow.get('operation') == 'add':
+        from kindle_workflow import checked_install
+        checked_install(job)
 
 
 def local_books(job):
@@ -109,35 +112,39 @@ def apply_tags(job, watch):
         for collection_id, documents in groups.items():
             documents = list(dict.fromkeys(documents))
             current_count = client.collection_content(collection_id)['member_count']
+            registered = {row['id'] for row in known if collection_id in row.get('collection_ids', [])}
+            if current_count < len(registered):
+                raise ValueError('The account has fewer members than the local label registry.')
+            missing = [key for key in documents if key not in registered]
             cached = previous.get(collection_id)
             if cached and set(cached['document_ids']) == set(documents) and current_count == cached['account_member_count']:
                 expected_count = current_count
             else:
                 if collection_id not in baseline:
-                    registered = {row['id'] for row in known if collection_id in row.get('collection_ids', [])}
-                    baseline[collection_id] = {'expected_member_count': current_count + len(set(documents) - registered),
+                    baseline[collection_id] = {'expected_member_count': current_count + len(missing),
                                                'document_ids': documents}
                     write_json(baseline_path, baseline)
                 if set(baseline[collection_id]['document_ids']) != set(documents):
                     raise ValueError('The native tag scope changed after submission began.')
                 expected_count = baseline[collection_id]['expected_member_count']
-            if not (cached and set(cached['document_ids']) == set(documents) and current_count == expected_count):
-                client.add_local_books(collection_id, documents)
+            if current_count != expected_count:
+                if not missing or current_count > expected_count:
+                    raise ValueError('Collection membership changed outside this job. Check the existing label.')
+                client.add_local_books(collection_id, missing)
                 for attempt in range(30):
                     sleep(1)
                     current_count = client.collection_content(collection_id)['member_count']
                     if current_count == expected_count:
                         break
                     if attempt == 14:
-                        client.add_local_books(collection_id, documents)
+                        client.add_local_books(collection_id, missing)
                 if current_count != expected_count:
                     raise ValueError(f'Collection {collection_id} expected {expected_count} members, '
                                      f'but account readback returned {current_count}.')
-            content = client.collection_content(collection_id)
             submitted.append({'collection_id': collection_id,
                               'name': unescape(collection_index[collection_id]['name']),
                               'document_ids': documents,
-                              'account_member_count': content['member_count'],
+                              'account_member_count': current_count,
                               'account_associations_verified': True,
                               'device_verified': False})
             write_json(job / 'tag-results.json', submitted)

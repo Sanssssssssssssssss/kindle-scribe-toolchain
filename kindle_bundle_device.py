@@ -69,6 +69,12 @@ def verify(plan_path):
         first = exth_fields(stream, offsets, 0, candidate.stat().st_size)
         kf8_number = struct.unpack('>I', first[121])[0] if 121 in first else 0
         kindle8 = exth_fields(stream, offsets, kf8_number, candidate.stat().st_size)
+        expected = plan.get('reading_direction')
+        if expected:
+            mode = b'horizontal-lr' if expected == 'ltr' else b'horizontal-rl'
+            for fields in (first, kindle8):
+                if fields.get(525) != mode or fields.get(527) != expected.encode('ascii'):
+                    raise ValueError('The compiled comic has the wrong page-turn direction.')
         if kindle8.get(122) != b'true' or kindle8.get(123) != b'comic':
             raise ValueError('The native Kindle comic layout is missing.')
         if kindle8.get(113, b'').decode('utf-8') != plan['id']:
@@ -128,7 +134,8 @@ def verify(plan_path):
     result.update(file=str(output), sha256=digest, bytes=output.stat().st_size,
                   source_paths=[source['source']['path'] for source in plan['sources']],
                   source_books=[source['source'] for source in plan['sources']],
-                  cover=str(cover_path), thumbnail=thumbnail, decoded_images=decoded,
+                  cover=str(cover_path), cover_sha256=sha256(cover_data).hexdigest(),
+                  thumbnail=thumbnail, decoded_images=decoded,
                   maximum_image=maximum, native_chapters=labels, verified=True)
     write_json(stage / 'verified.json', result)
     print(json.dumps({key: result[key] for key in ('title', 'authors', 'pages', 'bytes', 'decoded_images')},
@@ -174,7 +181,8 @@ def install_bundle(device, storage, bundle, fingerprint):
         if manifest[0]['sha256'] != source['sha256']:
             raise ValueError('The archived source checksum differs from the replacement plan.')
         present = storage.find_path(tuple(source['path'].split('/')))
-        if present is not None and (present.size != source['bytes'] or not present.can_delete or present.is_system):
+        if present is not None and (present.size != source['bytes'] or not present.can_delete or present.is_system
+                                    or device_hash(device, present) != source['sha256']):
             raise ValueError('A source download cannot be safely replaced: ' + source['path'])
     docs = storage.folder_named('documents')
     managed = device.create_folder(docs, 'KindleTool')
@@ -226,6 +234,9 @@ def retire_previous_bundles(device, storage, job, snapshot, completed):
 
 
 def install(job, watch):
+    if (job / 'workflow.json').exists():
+        from kindle_workflow import checked_build
+        checked_build(job)
     while read_json(job / 'backup-progress.json')['state'] != 'all_books_archived':
         if not watch:
             raise ValueError('Complete the original library archive before replacing books.')
@@ -263,13 +274,15 @@ def install(job, watch):
                     write_json(job / 'device-progress.json', progress)
                     print(json.dumps(progress, ensure_ascii=False), flush=True)
                 finished = job / 'build-complete.json'
-                if finished.exists() and len(completed) == read_json(finished)['books']:
+                if (finished.exists() and bundles and len(completed) == read_json(finished)['books']
+                        and set(completed) == {row['id'] for row in bundles}
+                        and all(completed[row['id']]['sha256'] == row['sha256'] for row in bundles)):
                     retire_previous_bundles(device, storage, job, snapshot, completed)
                     write_json(job / 'install-complete.json', {'books': len(completed), 'source_files': sum(
                         len(row['removed_sources']) for row in completed.values()), 'device_id': snapshot['device_id']})
                     break
                 if not watch:
-                    break
+                    raise ValueError('The installation does not match the completed build.')
                 sleep(20)
         finally:
             device.shutdown()

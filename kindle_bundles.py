@@ -157,8 +157,9 @@ def volume_label(sources):
     return first + '至' + last
 
 
-def plan_series(name, sources, max_pages=900, max_bytes=350 * 1024 * 1024):
-    sources.sort(key=lambda book: comic_order_key(book['label']))
+def plan_series(name, sources, max_pages=900, max_bytes=350 * 1024 * 1024, *, ordered=False):
+    if not ordered:
+        sources = sorted(sources, key=lambda book: comic_order_key(book['label']))
     groups = []
     current = []
     size = pages = 0
@@ -297,7 +298,7 @@ def build_bundle(job, plan):
     return read_json(proof)
 
 
-def build(job, watch, workers=2):
+def build(job, watch, workers=2, *, workflow_sources=None):
     options = read_json(job / 'workflow.json') if (job / 'workflow.json').exists() else {}
     selected = selected_sources(job)
     expected = defaultdict(set)
@@ -307,15 +308,19 @@ def build(job, watch, workers=2):
     errors = {}
     while True:
         prepared = defaultdict(list)
-        for path in (job / 'unpacked').glob('*/source.json'):
-            source = read_json(path)
+        inputs = workflow_sources if workflow_sources is not None else (
+            read_json(path) for path in (job / 'unpacked').glob('*/source.json'))
+        for source in inputs:
             prepared[source['source']['series']].append(source)
         candidates = []
         for name, wanted in expected.items():
             sources = prepared[name]
-            if {source['source']['path'] for source in sources} == wanted:
+            if len(sources) == len(wanted) and {source['source']['path'] for source in sources} == wanted:
+                if options:
+                    order = {path: i for i, path in enumerate(selected)}
+                    sources.sort(key=lambda item: order[item['source']['path']])
                 plans = plan_series(name, sources, options.get('max_pages', 900),
-                                    options.get('max_bytes', 350 * 1024 * 1024))
+                                    options.get('max_bytes', 350 * 1024 * 1024), ordered=bool(options))
                 for plan in plans:
                     plan['reading_direction'] = options.get('direction')
                     if options:
@@ -338,15 +343,20 @@ def build(job, watch, workers=2):
                                                        'total_series': len(expected), 'errors': errors})
                 write_json(job / 'build-results.json', sorted(completed.values(),
                            key=lambda row: (row['series'], row['number'])))
-        finished_sources = sum(map(len, prepared.values())) == len(selected)
+        finished_sources = bool(candidates) and sum(len(p['sources']) for p in candidates) == len(selected)
         if not watch or finished_sources:
             break
         sleep(20)
     if errors:
         raise ValueError(f'{len(errors)} bundles need attention. See build-progress.json.')
-    if finished_sources:
-        write_json(job / 'build-complete.json', {'books': len(completed), 'series': len(expected),
-                                                'source_files': len(selected)})
+    if finished_sources and len(completed) == len(candidates):
+        receipt = {'books': len(completed), 'series': len(expected), 'source_files': len(selected)}
+        if options:
+            from kindle_workflow import digest
+            receipt.update(source_hash=options['source_hash'], results_sha256=digest(job / 'build-results.json'))
+        write_json(job / 'build-complete.json', receipt)
+    elif options:
+        raise ValueError('The build does not cover every planned chapter exactly once.')
 
 
 def main():
