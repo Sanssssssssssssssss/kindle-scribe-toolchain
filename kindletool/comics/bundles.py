@@ -377,6 +377,15 @@ def main():
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     job = args.job.resolve(strict=True)
+    # Workflow jobs can also arrive through the older "manga organize" CLI.
+    if (job / 'workflow.json').is_file():
+        from kindletool.comics.workflow import check_inputs, checked_install, delivery_books, read_profile
+        if args.action in ('prepare', 'build'):
+            check_inputs(read_profile(job))
+        elif args.action in ('install', 'tags', 'repair-tags', 'publish-tags'):
+            delivery_books(job)
+            if args.action != 'install':
+                checked_install(job)
     if args.action == 'prepare':
         prepare(job, args.watch)
     elif args.action == 'build':

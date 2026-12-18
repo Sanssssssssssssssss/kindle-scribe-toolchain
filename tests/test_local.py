@@ -60,6 +60,59 @@ class LocalTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 selected_chapters(root, [first, {**first, **bad, 'label': 'another'}])
 
+    def test_releasing_local_hold_rechecks_the_source_and_staged_copy(self):
+        parser = ArgumentParser()
+        add_commands(parser.add_subparsers())
+        source = self.root / 'book.txt'
+        source.write_bytes(b'old')
+        sent = []
+
+        def device(action, *args):
+            if action == 'inventory':
+                return {'device_id': 'reader', 'books': []}
+            self.assertEqual(action, 'send')
+            sent.append(Path(args[0]).read_bytes())
+            return {'verified': True, 'device_id': 'reader', 'sent': 'book.txt', 'bytes': len(sent[-1])}
+
+        def prepare(origin, destination, _item):
+            destination.parent.mkdir(parents=True)
+            destination.write_bytes(origin.read_bytes())
+
+        def want(*extra):
+            args = parser.parse_args(['reading', 'want', 'Book', *extra])
+            with patch('builtins.print'):
+                run_reading(args, self.root, device, Mock(), prepare)
+            state = json.loads((self.root / 'reading/state.json').read_text('utf8'))
+            return Path(state['want'][0]['staged_file'])
+
+        want('--local-only', '--file', str(source))
+        source.write_bytes(b'new')
+        staged = want('--local-only', '--file', str(source))
+        self.assertEqual(staged.read_bytes(), b'new')
+        staged.write_bytes(b'bad')
+        want('--allow-send')
+        self.assertEqual(sent, [b'new'])
+        self.assertEqual(source.read_bytes(), b'new')
+
+    def test_pdf_replay_recovers_between_publication_steps_and_protects_other_files(self):
+        pages, job = self.root / 'images', self.root / 'job'
+        pages.mkdir()
+        Image.new('L', (100, 160), 85).save(pages / '1.png')
+        command = ['prepare', '--input', str(pages), '--title', 'Replay', '--author', 'A', '--job', str(job)]
+        with patch('kindletool.comics.desktop.ROOT', self.root), patch('builtins.print'):
+            with patch('kindletool.comics.desktop.write_json', side_effect=OSError('interrupted')):
+                with self.assertRaisesRegex(OSError, 'interrupted'):
+                    main(command)
+            with patch.object(Path, 'rename', side_effect=OSError('offline')):
+                with self.assertRaisesRegex(OSError, 'offline'):
+                    main(command)
+            self.assertEqual(main(command), 0)
+            book = Path(verify(job, 'pdf')['books'][0]['file'])
+            original = book.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'occupies'):
+                main([*command[:-1], str(self.root / 'other')])
+            self.assertEqual(book.read_bytes(), original)
+
     def test_pdf_volume_budget_discards_a_partial_chapter_and_preserves_next_book(self):
         source, job = self.root / 'input', self.root / 'job'
         for chapter in ('first', 'second'):

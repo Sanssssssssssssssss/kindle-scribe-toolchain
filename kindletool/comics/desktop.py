@@ -123,7 +123,7 @@ def build_pdf(job, workers):
             title = f"{profile['series']} - {n:02d}"
             file = target / (title + '.pdf')
             proof = job / 'pdf' / f'{n:04}.json'
-            if proof.exists():
+            if proof.exists() and file.exists():
                 book = read_json(proof)
                 if book['file'] != str(file):
                     raise ValueError('The desktop output location changed.')
@@ -175,8 +175,9 @@ def build_pdf(job, workers):
                     book = dict(file=str(file), pages=len(hashes), title=title, author=author, toc=toc,
                                 images=hashes, sha256=digest(temp), source_hash=profile['source_hash'])
                     validate_book(temp, book, profile, chapters[start:end], n)
-                    temp.rename(file)
+                    # Journal the verified bytes first. Without the final file a retry rebuilds this volume.
                     write_json(proof, book)
+                    temp.rename(file)
             start = end
             books.append(book)
     write_json(job / 'desktop.json', dict(source_hash=profile['source_hash'], books=books))

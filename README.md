@@ -1,6 +1,6 @@
 # Kindle Scribe Toolchain
 
-用 Windows CLI 和 `kindle-scribe` 技能找书、制作电脑 PDF 或 Scribe 分册、验收成品、传书、分类和归档。2.2.0 支持仅在本机准备。已有页图时，做 PDF 只需 Python 3.13 或 3.14 和桌面依赖。
+用 Windows CLI 和 `kindle-scribe` 技能找书、制作电脑 PDF 或 Scribe 分册、验收成品、传书、分类和归档。可以只在本机准备。已有页图时，做 PDF 只需 Python 3.13 或 3.14 和桌面依赖。
 
 [给 agent 的操作说明](skills/kindle-scribe/SKILL.md) · [阅读规则](skills/kindle-scribe/references/rules.md) · [优化计划与数据](docs/optimization.md) · [验收方法](docs/verification.md)
 

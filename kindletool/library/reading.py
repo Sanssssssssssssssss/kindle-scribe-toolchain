@@ -3,6 +3,7 @@
 import ctypes
 from datetime import datetime, timezone
 from errno import EACCES, EAGAIN, EDEADLK
+from hashlib import file_digest, sha256
 import json
 import msvcrt
 import os
@@ -21,6 +22,27 @@ NATIVE = {'.azw', '.azw1', '.azw3', '.azw4', '.kfx', '.mobi', '.pdf', '.prc', '.
 COMICS = {'.cbz', '.cbr', '.cb7', '.zip', '.rar', '.7z'}
 READING_FORMATS = ('.azw3', '.epub', '.pdf', '.mobi', '.cbz', '.cbr', '.cb7', '.fb2', '.docx', '.txt')
 FINISHED_WANTS = {'sent', 'on_device', 'finished'}
+
+
+def track_device_paths(queue, device_id, paths):
+    """A local request can change independently of any copies already on a reader."""
+    if device_id and paths:
+        active = queue.setdefault('active_device_paths', {})
+        active[device_id] = sorted(set(active.get(device_id, ())).union(paths))
+
+
+def content_hash(path):
+    if not path.is_dir():
+        with path.open('rb') as stream:
+            return file_digest(stream, 'sha256').hexdigest()
+    result = sha256()
+    for page in sorted(path.rglob('*')):
+        if page.is_symlink() or page.is_junction():
+            raise ValueError('请使用不含链接的漫画源目录。')
+        if page.is_file():
+            result.update(page.relative_to(path).as_posix().encode('utf-8') + b'\0')
+            result.update(bytes.fromhex(content_hash(page)))
+    return result.hexdigest()
 
 
 def now():
@@ -128,6 +150,9 @@ class ReadingQueue:
         self.inventory_path = directory / 'inventory.json'
         self.state = (json.loads(self.state_path.read_text(encoding='utf-8'))
                       if self.state_path.is_file() else {'want': [], 'finished': []})
+        for item in self.state['want']:
+            if item.get('status') in ('sent', 'on_device'):
+                track_device_paths(self.state, item.get('device_id'), item.get('device_paths'))
         self.inventory = None
         self.connection_error = None
 
@@ -231,6 +256,13 @@ class ReadingQueue:
             if self.restore_for_reading(item):
                 return
         staged = Path(item['staged_file']) if item.get('staged_file') else None
+        if staged is not None:
+            source = Path(item['source_file']) if item.get('source_file') else None
+            if (not staged.is_file() or not source or not source.exists()
+                    or item.get('source_sha256') != content_hash(source)
+                    or item.get('staged_sha256') != content_hash(staged)):
+                item.pop('staged_file', None)
+                staged = None
         if staged is None or not staged.is_file():
             item['status'] = 'waiting_for_source'
             if item.get('source_file'):
@@ -250,8 +282,11 @@ class ReadingQueue:
                 comic = True
             suffix = '.pdf' if comic else suffix if suffix in NATIVE else '.azw3'
             staged = self.directory / 'staged' / item['id'] / uuid4().hex[:8] / (ebook_name(item['title']) + suffix)
+            before = content_hash(source)
             self.prepare(source, staged, item)
-            item['staged_file'] = str(staged)
+            if content_hash(source) != before:
+                raise ValueError('准备过程中源文件发生变化，请核对后重试。')
+            item.update(staged_file=str(staged), source_sha256=before, staged_sha256=content_hash(staged))
             item.pop('source_candidates', None)
         item['status'] = 'ready_local' if local else 'ready'
         self.save()
@@ -380,6 +415,11 @@ class ReadingQueue:
                 book['status'] = 'waiting_for_download_removal'
                 return
         book.update(status='removed', removed_at=now())
+        active = self.state.get('active_device_paths', {})
+        if fingerprint in active:
+            active[fingerprint] = [p for p in active[fingerprint] if p != path]
+            if not active[fingerprint]:
+                del active[fingerprint]
         self.inventory['books'] = [row for row in self.inventory['books'] if row['path'] != path]
         self.save_inventory()
         for item in self.state['want']:

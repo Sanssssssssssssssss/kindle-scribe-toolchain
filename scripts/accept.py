@@ -114,7 +114,15 @@ def run(work, native, suite):
         verify('pdf', 'failed')
     finally:
         path.write_bytes(original)
+    plan = work / 'job' / 'workflow.json'
+    saved = plan.read_bytes()
+    try:
+        plan.write_text('[]', encoding='utf-8')
+        verify('pdf', 'failed')
+    finally:
+        plan.write_bytes(saved)
     result = {**initial, 'unchanged_on_replay': True, 'truncated_pdf_rejected': True, 'missing_usb_rejected': True}
+    result['invalid_plan_rejected'] = True
     if suite:
         for name, args in (('unit', ['-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py']),
                            ('plugin', ['scripts/validate_package.py'])):

@@ -1,13 +1,16 @@
 """Reading archives must be intact and purchased/shared members must survive cleanup."""
 
+from argparse import ArgumentParser
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import kindletool.library.local_tags as tags
+from kindletool.comics.workflow import link_reading_request
+from kindletool.library.reading import ReadingQueue, add_commands, run_reading
 from kindletool.library.registry import merge, load
 
 
@@ -109,6 +112,49 @@ class CleanupTest(unittest.TestCase):
                          {'path': path, 'status': 'removed', 'backup_id': 'prior-archive'}]}]}
             (root / 'reading/state.json').write_text(json.dumps(queue))
             self.assertEqual(tags.archived_books(root, registry), {})
+
+    def test_local_request_does_not_remove_protection_for_an_active_copy(self):
+        parser = ArgumentParser()
+        add_commands(parser.add_subparsers())
+        for mode in ('restore', 'pipeline'):
+            with self.subTest(mode=mode), TemporaryDirectory() as directory:
+                root = Path(directory)
+                registry = self.registry(root)
+                path = 'documents/Done.mobi'
+                archive = root / 'recovery' / 'verified'
+                archive.mkdir(parents=True)
+                (archive / '0.dat').write_bytes(b'book')
+                (archive / 'backup.json').write_text(json.dumps({'device': 'reader', 'files': [
+                    {'path': path, 'sha256': sha256(b'book').hexdigest()}]}))
+                reading = root / 'reading'
+                reading.mkdir()
+                original = {'title': 'Done', 'id': 'W', 'status': 'sent', 'device_id': 'reader',
+                            'device_paths': [path]}
+                state = {'want': [original] if mode == 'restore' else [],
+                         'finished': [{'device_id': 'reader', 'books': [
+                             {'path': path, 'status': 'removed', 'backup_id': 'verified'}]}]}
+                (reading / 'state.json').write_text(json.dumps(state))
+                args = parser.parse_args(['reading', 'want', 'Done', '--local-only', '--author', 'New'])
+                device = Mock()
+                with patch('builtins.print'):
+                    run_reading(args, root, device, Mock(), Mock())
+                device.assert_not_called()
+                if mode == 'pipeline':
+                    job = root / 'job'
+                    job.mkdir()
+                    (job / 'workflow.json').write_text(json.dumps({'series': 'Done'}))
+                    with patch('kindletool.comics.workflow.ROOT', root):
+                        link_reading_request(job, [{'kindle_path': path}], 'reader')
+                self.assertEqual(tags.archived_books(root, registry), {})
+                queue = ReadingQueue(root, reading, device, Mock(), Mock())
+                self.assertEqual(queue.state['want'][0]['delivery'], 'local_only')
+                self.assertNotEqual(queue.state['want'][0]['status'], 'sent')
+                queue.inventory = {'books': [{'path': path}]}
+                device.return_value = {'removed': True, 'backup': str(archive)}
+                queue.finish_book({'path': path, 'status': 'queued', 'backup_id': 'verified',
+                                   'can_archive_remove': True}, 'reader')
+                queue.save()
+                self.assertEqual(tags.archived_books(root, registry), {'done': str(archive)})
 
     def test_resume_after_rename_does_not_delete_or_duplicate_remaining_members(self):
         with TemporaryDirectory() as directory:

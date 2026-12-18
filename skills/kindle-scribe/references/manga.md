@@ -37,7 +37,9 @@ python $cli manga pipeline fetch $id --group default --format pdf --job $job
 python $cli manga pipeline verify --target pdf --job $job
 ```
 
-只取确认过且有权获取的版本。分组以实际返回为准。需要付费或缺少权限时提供可取得的版本和缺口。源站限速时按提示等待。下载并发 `--image-workers` 在 1–16 之间，默认 8。恢复使用相同命令和任务目录。旧版无页序凭证的下载用新目录重取。不要按响应数组自行编号。
+只取确认过且有权获取的版本。分组以实际返回为准。需要付费或缺少权限时提供可取得的版本和缺口。源站限速时按提示等待。下载并发 `--image-workers` 在 1–16 之间，默认 8。恢复使用相同命令和任务目录。不要按响应数组自行编号。
+
+遇到页序或页面内容变化时保留现有文件，换新任务重取。旧原生书可用 `verify --target native` 只读复查。若结果包含 `legacy_page_order_unverified=true`，向读者说明原下载页序缺少凭证，重新取得有效来源后再制书或投递。
 
 ## 投递与判断
 

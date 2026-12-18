@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PIL import Image
+from kindletool.comics import bundles
 from kindletool.comics.source import CHAPTER, GROUP, download, download_image, load_backend, ordered_pages
-from kindletool.comics.workflow import main, source_chapters
+from kindletool.comics.workflow import check_inputs, main, read_profile, source_chapters
 
 
 class OrderingTest(unittest.TestCase):
@@ -179,8 +180,10 @@ class SourceTest(unittest.TestCase):
 
     def test_legacy_order_requires_new_destination_without_invalidating_receipts(self):
         args = self.prepare_group()
+        job = self.root / 'job'
         with patch('builtins.print'):
             path = download(self.backend, args)
+            main(['plan', '--input', str(path), '--title', 'Fixture', '--author', 'Tester', '--job', str(job)])
         receipt = next(path.rglob(CHAPTER))
         data = json.loads(receipt.read_text('utf-8'))
         del data['order_sha256']
@@ -189,6 +192,54 @@ class SourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'earlier download'):
             download(self.backend, args)
         self.assertEqual((path / GROUP).read_bytes(), previous)
+        with patch('kindle.reading_device') as device, patch('kindletool.library.bundle_account.apply_tags') as tags, \
+                patch('kindletool.comics.workflow.kcc_command') as kcc:
+            for action in ('pdf', 'build', 'run', 'install', 'tags'):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, 'Unverified page order'):
+                    main([action, '--job', str(job)])
+            with patch('subprocess.run') as spawn:
+                for action in ('build', 'install', 'tags', 'publish-tags'):
+                    with patch('sys.argv', ['organize', action, '--job', str(job)]), \
+                            self.assertRaisesRegex(ValueError, 'Unverified page order'):
+                        bundles.main()
+                spawn.assert_not_called()
+            device.assert_not_called()
+            tags.assert_not_called()
+            kcc.assert_not_called()
+        self.assertTrue(check_inputs(read_profile(job), legacy_readback=True))
+
+    def test_query_page_numbers_are_part_of_the_download_identity(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        first = self.details[0]['chapter']
+        for i, page in enumerate(first['contents']):
+            page['url'] += f'?page={i}&token=temporary'
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+            before = self.handler.calls
+            first['words'] = [1, 0]
+            self.backend.get_chapter.side_effect = self.details
+            args.max_images = None
+            with self.assertRaisesRegex(ValueError, 'identity changed'):
+                download(self.backend, args)
+        self.assertEqual(self.handler.calls, before)
+        self.assertNotIn('temporary', next(path.rglob(CHAPTER)).read_text('utf-8'))
+
+    def test_valid_replacement_after_interrupted_chapter_is_not_trusted(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        with patch('builtins.print'):
+            folder = download(self.backend, args)
+            swapped = next(folder.rglob('*.jpg'))
+            Image.new('RGB', (64, 96), 'red').save(swapped)
+            replacement = swapped.read_bytes()
+            args.max_images = None
+            self.backend.get_chapter.side_effect = self.details
+            with self.assertRaisesRegex(ValueError, 'source page changed'):
+                download(self.backend, args)
+        self.assertEqual(swapped.read_bytes(), replacement)
+        with self.assertRaisesRegex(ValueError, 'Incomplete'):
+            source_chapters(folder)
 
 
 if __name__ == '__main__':

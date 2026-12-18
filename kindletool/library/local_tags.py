@@ -21,6 +21,8 @@ def archived_books(root, registry):
     queue = read_json(state)
     active = {(item.get('device_id'), path) for item in queue.get('want', [])
               if item.get('status') in ('sent', 'on_device') for path in item.get('device_paths', [])}
+    active.update((device, path) for device, paths in queue.get('active_device_paths', {}).items()
+                  for path in paths)
     indexed = defaultdict(list)
     for row in registry['books']:
         if row.get('collection_ids'):

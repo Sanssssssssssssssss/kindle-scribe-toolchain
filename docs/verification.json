@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
+  "version": "2.2.1",
   "verified_on": "2026-12-19",
   "platform": "Windows",
   "python": "3.13.12",
@@ -13,9 +13,10 @@
     "unchanged_on_replay": true,
     "truncated_pdf_rejected": true,
     "missing_usb_rejected": true,
-    "unit_tests": 56,
+    "invalid_plan_rejected": true,
+    "unit_tests": 61,
     "plugin": {
-      "version": "2.2.0",
+      "version": "2.2.1",
       "skill": "kindle-scribe",
       "pinned_repositories": 5,
       "pinned_archives": 4,
@@ -50,7 +51,8 @@
     "rendered_pages": 9,
     "bookmarks": 3,
     "unexpected_delivery_receipts": 0,
-    "scope": "local PDF only"
+    "scope": "local PDF only",
+    "tested_version": "2.2.0"
   },
   "download_loopback": {
     "transport": "loopback HTTP/1.1",
@@ -160,5 +162,20 @@
     }
   },
   "live_device_exercised": false,
-  "live_account_exercised": false
+  "live_account_exercised": false,
+  "review": {
+    "base_version": "2.2.0",
+    "verified_version": "2.2.1",
+    "independent_recheck": "passed",
+    "scenarios": [
+      "legacy_order_evidence",
+      "query_page_identity",
+      "active_reader_tag_protection",
+      "staged_source_replacement",
+      "tool_root_override",
+      "malformed_plan",
+      "interrupted_pdf_replay"
+    ]
+  },
+  "performance_sample_version": "2.2.0"
 }

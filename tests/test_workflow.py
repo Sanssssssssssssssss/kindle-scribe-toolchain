@@ -61,7 +61,7 @@ class WorkflowTest(unittest.TestCase):
         inventory = {'device_id': 'test', 'free_bytes': 100_000_001, 'books': []}
         receipt = {'id': 'one', 'kindle_path': 'documents/KindleTool/Comic/First.mobi', 'bytes': 100,
                    'cover_verified': True, 'sha256': 'first'}
-        with TemporaryDirectory() as tmp, patch('kindletool.comics.workflow.checked_build', return_value=[book]), \
+        with TemporaryDirectory() as tmp, patch('kindletool.comics.workflow.delivery_books', return_value=[book]), \
                 patch('kindle.reading_device', return_value=inventory), patch('subprocess.run') as send:
             with self.assertRaisesRegex(ValueError, 'Insufficient'):
                 install_job(Path(tmp))

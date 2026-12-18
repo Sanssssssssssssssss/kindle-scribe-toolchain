@@ -1,4 +1,4 @@
-# 2.2.0 验收
+# 2.2.1 验收
 
 验收分成两件事。读者任务检查实际成品与该次投递凭证。插件开发用独立测试数据对照已知页序、偏好和错误处理。
 
@@ -19,6 +19,8 @@ python $cli manga pipeline verify --target pdf --job $job
 | `tags` | 在 usb 的基础上核对标签分配、书籍摘要、成员 ID 与账号结果 |
 
 以上命令只读历史证据和本机文件。凭证不代表设备此刻在线。`device_ui_verified=false` 需要读者另行确认。缺输入、成品改变或证据不完整时保留任务，查看 `manga pipeline status --job $job` 和日志。
+
+旧原生书若返回 `legacy_page_order_unverified=true`，只能证明成品和历史任务一致，原下载页序缺少证据。用新任务重取后再制书或投递。损坏的计划、缺失的投递证据和截断的 PDF 都应返回可解析的失败 JSON。
 
 ## 插件验收
 

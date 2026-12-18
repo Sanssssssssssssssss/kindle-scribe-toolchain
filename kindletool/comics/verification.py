@@ -60,7 +60,7 @@ def tag_evidence(job, books):
 def verify(job, target):
     job = Path(job)
     profile = read_profile(job)
-    check_inputs(profile)
+    legacy_order = check_inputs(profile, legacy_readback=target == 'native')
     if target == 'pdf':
         from kindletool.comics.desktop import verify_pdf
         books = verify_pdf(job, profile)
@@ -71,6 +71,7 @@ def verify(job, target):
     if target == 'tags':
         tag_evidence(job, books)
     return {'schema_version': 1, 'state': 'passed', 'target': target,
+            'legacy_page_order_unverified': legacy_order,
             'source_hash': profile['source_hash'], 'series': profile['series'],
             'chapters': len(profile['chapters']), 'pages': sum(b['pages'] for b in books),
             'books': [{k: b[k] for k in ('title', 'file', 'sha256', 'pages')} for b in books],

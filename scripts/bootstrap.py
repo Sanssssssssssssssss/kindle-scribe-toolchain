@@ -144,7 +144,8 @@ def main():
     if features - {'comics', 'account', 'upscale', 'realcugan', 'realesrgan', 'legacy', 'kc', 'desktop'}:
         parser.error('Unknown dependency feature.')
     data = args.data_root.expanduser().resolve()
-    tools = args.tools_root.expanduser().resolve() if args.tools_root else (TOOLS if data == ROOT else data / '.tools')
+    override = args.tools_root or os.environ.get('KINDLETOOL_TOOLS')
+    tools = Path(override).expanduser().resolve() if override else (TOOLS if data == ROOT else data / '.tools')
     tools.mkdir(parents=True, exist_ok=True)
     logs = tools / 'setup-logs'
     lock = json.loads((CODE / 'dependencies.lock.json').read_text(encoding='utf-8'))

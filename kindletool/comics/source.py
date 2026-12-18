@@ -8,7 +8,7 @@ import os
 import json
 from pathlib import Path
 from time import sleep
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 import sys
@@ -21,6 +21,10 @@ from kindletool.comics.transport import ImageTransport, MAX_WORKERS
 
 CHAPTER = '.kindle-chapter.json'
 GROUP = '.kindle-group.json'
+
+# Only credentials and expiry fields may rotate between two requests for the same page.
+VOLATILE_QUERY = {'token', 'signature', 'expires', 'x-amz-signature', 'x-amz-date',
+                  'x-amz-expires', 'x-amz-credential', 'x-amz-security-token'}
 
 
 def valid_image(path):
@@ -91,8 +95,13 @@ def ordered_pages(details, chapter):
             or sorted(numbers) != list(range(count))):
         raise ValueError('Invalid page permutation. Resume after the source has been corrected.')
     ordered = [page for _, page in sorted(zip(numbers, contents))]
-    paths = [urlsplit(page['url']).path for page in ordered]
-    identity = sha256(json.dumps(paths, ensure_ascii=False).encode()).hexdigest()
+    resources = []
+    for page in ordered:
+        url = urlsplit(page['url'])
+        params = [(key, value) for key, value in parse_qsl(url.query, keep_blank_values=True)
+                  if key.casefold() not in VOLATILE_QUERY]
+        resources.append((url.netloc.lower(), url.path, params))
+    identity = sha256(json.dumps(resources, ensure_ascii=False).encode()).hexdigest()
     return {**details, 'chapter': {**metadata, 'contents': ordered, 'words': list(range(count))}}, identity
 
 
@@ -104,21 +113,22 @@ def fetch_chapter(backend, args, comic, group, chapter, details=None):
     identifier = chapter['uuid']
     marker = folder / CHAPTER
     saved = read_json(marker) if marker.is_file() else None
-    if (saved and not saved.get('order_sha256')) or (not saved and folder.exists() and file_hashes(folder)):
+    current = file_hashes(folder) if folder.exists() else {}
+    known = saved.get('files', {}) if saved else {}
+    if (saved and not saved.get('order_sha256')) or (not saved and current):
         raise ValueError('Unverified page order from an earlier download. Use a new destination.')
     if saved:
         if saved['uuid'] != identifier:
             raise ValueError('A different chapter already occupies this folder. Use a new destination.')
         if chapter.get('size') not in (None, saved['pages']):
             raise ValueError('The chapter length changed. Use a new destination.')
-        if saved['state'] == 'complete':
-            current = file_hashes(folder)
-            if args.skip_existing and current == saved['files']:
-                print('Reused verified chapter ' + folder.name, flush=True)
-                return False
-            if any(name not in saved['files'] or
-                   (saved['files'][name] != value and valid_image(folder / name)) for name, value in current.items()):
-                raise ValueError('A source page changed. Keep this version and select another destination.')
+        if saved['state'] == 'complete' and args.skip_existing and current == known and len(known) == saved['pages']:
+            print('Reused verified chapter ' + folder.name, flush=True)
+            return False
+        if ((saved['state'] == 'complete' and current.keys() - known.keys())
+                or any(name in known and known[name] != value and valid_image(folder / name)
+                       for name, value in current.items())):
+            raise ValueError('A source page changed. Keep this version and select another destination.')
     if details is None:
         details = backend.get_chapter(args.comic_path_word, identifier, token=args.token or os.getenv('COPYMANGA_TOKEN'),
                                       api_domain=args.api_domain, request_options=backend.request_options(args))
@@ -134,18 +144,32 @@ def fetch_chapter(backend, args, comic, group, chapter, details=None):
         raise ValueError('The source returned a mismatched chapter or missing image URLs.')
     if saved and saved.get('pages') != len(jobs):
         raise ValueError('The chapter length changed. Use a new destination.')
-    receipt = {'uuid': identifier, 'pages': len(jobs), 'state': 'pending', 'order_sha256': identity}
+    receipt = {'uuid': identifier, 'pages': len(jobs), 'state': 'pending', 'order_sha256': identity, 'files': known}
     write_json(marker, receipt)
-    backend.download_chapter_to_dir(
-        output_root=root, comic_title=comic, group_title=group, chapter=chapter,
-        chapter_results=details, image_workers=args.image_workers, skip_existing=args.skip_existing,
-        max_images=args.max_images, image_timeout_sec=args.image_timeout_sec, api_retries=args.api_retries,
-        retry_base_sec=args.retry_base_sec, retry_jitter_sec=args.retry_jitter_sec,
-        image_interval_sec=args.image_interval_sec)
-    if args.max_images is not None and args.max_images < len(jobs):
-        return True
+    # After a hard stop, unrecorded pages must be compared with a fresh response.
+    can_skip = args.skip_existing and not (current.keys() - known.keys())
+    try:
+        backend.download_chapter_to_dir(
+            output_root=root, comic_title=comic, group_title=group, chapter=chapter,
+            chapter_results=details, image_workers=args.image_workers, skip_existing=can_skip,
+            max_images=args.max_images, image_timeout_sec=args.image_timeout_sec, api_retries=args.api_retries,
+            retry_base_sec=args.retry_base_sec, retry_jitter_sec=args.retry_jitter_sec,
+            image_interval_sec=args.image_interval_sec)
+    except (Exception, KeyboardInterrupt):
+        # Workers have joined. Only new atomic writes can be added to the previous proof.
+        new = {k: v for k, v in file_hashes(folder).items() if k not in current}
+        write_json(marker, {**receipt, 'files': {**new, **known}})
+        raise
     files = file_hashes(folder)
-    if (len(files) != len(jobs) or {Path(name).stem for name in files} != {f'{i:04d}' for _, i in jobs}):
+    if any(files[k] != known[k] for k in files.keys() & known.keys()):
+        raise ValueError('Downloaded content differs from the earlier page checksums. Use a new destination.')
+    if args.max_images is not None and args.max_images < len(jobs):
+        requested = {f'{i:04d}' for _, i in jobs[:args.max_images]}
+        partial = {k: v for k, v in files.items() if Path(k).stem in requested}
+        write_json(marker, {**receipt, 'files': {**known, **partial}})
+        return True
+    if (len(files) != len(jobs) or not known.keys() <= files.keys()
+            or {Path(name).stem for name in files} != {f'{i:04d}' for _, i in jobs}):
         raise ValueError('The downloaded pages differ from the chapter index.')
     write_json(marker, {**receipt, 'state': 'complete', 'files': files})
     return True
