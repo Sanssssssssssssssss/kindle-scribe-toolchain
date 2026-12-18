@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import kindle_bundle_labels as labels
+import kindletool.library.bundle_labels as labels
 
 
 class LabelAccount:

@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import kindle_local_tags as tags
-from kindle_registry import merge, load
+import kindletool.library.local_tags as tags
+from kindletool.library.registry import merge, load
 
 
 class Account:

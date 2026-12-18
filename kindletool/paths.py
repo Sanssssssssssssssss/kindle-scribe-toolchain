@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-CODE_ROOT = Path(__file__).resolve().parent
+CODE_ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path(os.environ.get('KINDLETOOL_CONFIG',
     str(Path(os.environ.get('LOCALAPPDATA', Path.home() / '.config')) / 'KindleTool' / 'settings.json')))
 
@@ -26,5 +26,5 @@ def location(environment, key, fallback):
 ROOT = Path(os.environ.get('KINDLETOOL_HOME') or os.environ.get('KINDLETOOL_ROOT')
             or settings().get('data_root') or CODE_ROOT).expanduser().resolve()
 TOOLS = location('KINDLETOOL_TOOLS', 'tools_root', ROOT / '.tools')
-VERSION = '2.1.0'
+VERSION = '2.2.0'
 SITE = os.environ.get('KINDLETOOL_SITE') or settings().get('amazon_site', 'uk')

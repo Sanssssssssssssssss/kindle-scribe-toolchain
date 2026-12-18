@@ -15,8 +15,8 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from kindle_direction import inspect
-from kindle_paths import TOOLS
+from kindletool.comics.direction import inspect
+from kindletool.paths import TOOLS
 
 
 def generate(source, chapters, pages):

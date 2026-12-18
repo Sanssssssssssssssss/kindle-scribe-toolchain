@@ -8,10 +8,10 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from kindle_registry import merge
-from kindle_workflow import (check_inputs, convert_chapter, digest, extract_archive, install_job,
+from kindletool.library.registry import merge
+from kindletool.comics.workflow import (check_inputs, convert_chapter, digest, extract_archive, install_job,
                              main, plan, read_profile, source_chapters, verify_inventory)
-from kindle_bundles import plan_series
+from kindletool.comics.bundles import plan_series
 
 
 class WorkflowTest(unittest.TestCase):
@@ -30,7 +30,7 @@ class WorkflowTest(unittest.TestCase):
                 folder = Path(options[options.index('--output') + 1])
                 (folder / 'chapter.epub').write_bytes(b'fresh conversion')
 
-            with patch('kindle_workflow.kcc_command', return_value=['kcc']):
+            with patch('kindletool.comics.workflow.kcc_command', return_value=['kcc']):
                 output = convert_chapter(job, profile, chapter, render)
                 self.assertEqual(output.read_bytes(), b'fresh conversion')
                 self.assertEqual(next(output.parent.glob('unverified-*')).read_bytes(), b'partial old file')
@@ -61,7 +61,7 @@ class WorkflowTest(unittest.TestCase):
         inventory = {'device_id': 'test', 'free_bytes': 100_000_001, 'books': []}
         receipt = {'id': 'one', 'kindle_path': 'documents/KindleTool/Comic/First.mobi', 'bytes': 100,
                    'cover_verified': True, 'sha256': 'first'}
-        with TemporaryDirectory() as tmp, patch('kindle_workflow.checked_build', return_value=[book]), \
+        with TemporaryDirectory() as tmp, patch('kindletool.comics.workflow.checked_build', return_value=[book]), \
                 patch('kindle.reading_device', return_value=inventory), patch('subprocess.run') as send:
             with self.assertRaisesRegex(ValueError, 'Insufficient'):
                 install_job(Path(tmp))

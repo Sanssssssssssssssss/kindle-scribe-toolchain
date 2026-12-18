@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2.2.0 — 2026-12-19
+
+- 根目录保留 `kindle.py` 入口，模块移到 `kindletool/comics`、`kindletool/library` 和 `kindletool/device`。旧的独立 Python 模块导入路径已变化。
+- 加入本机 PDF、跨版本选章、自然页序、按章分页和书签验收。仅本机登记可跨会话保留，队列同步会跳过此类请求。
+- 下载复用连接。先按来源返回的页码重排，再截取和写盘。无顺序凭证的旧下载需换目录重新获取，已制作的原生书可按原任务复核。
+- 增加 Real-CUGAN 和 Real-ESRGAN 选项。超预算的 KindleGen 双图层文件在结构匹配、图片完整且容量达标时保留原图并去除重复存储。
+- 新增四种交付目标的只读验收、独立 agent 试题和成品评分。Windows CI 使用同一套入口。详见[优化记录](docs/optimization.md)。
+
 ## 2.1.0 — 2026-12-13
 
 - `manga pipeline fetch` 从选定的漫画分组下载并合订。已完成的任务可以离线复核，可选 `--install --tags` 连续传书和分类。

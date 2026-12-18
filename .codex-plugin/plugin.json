@@ -1,7 +1,7 @@
 {
   "name": "kindle-scribe",
-  "version": "2.1.0",
-  "description": "通过 CLI 管理 Kindle Scribe 漫画与阅读归档。",
+  "version": "2.2.0",
+  "description": "通过 CLI 制作本机 PDF 或 Kindle Scribe 分册，验证成品并管理传书、标签与阅读归档。",
   "skills": "./skills/",
   "repository": "https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain",
   "interface": {

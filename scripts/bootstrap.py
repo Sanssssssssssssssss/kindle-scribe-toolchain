@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 CODE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE))
-from kindle_paths import CONFIG, ROOT, TOOLS
+from kindletool.paths import CONFIG, ROOT, TOOLS
 
 
 def run(command, log, cwd=None):
@@ -103,7 +103,7 @@ def download_verified(url, expected, target):
 
 
 def install_archive(row, tools):
-    from kindle_workflow import extract_archive
+    from kindletool.comics.workflow import extract_archive
     cache = tools / 'downloads'
     cache.mkdir(exist_ok=True)
     archive = cache / (row['name'] + '-' + row['sha256'][:16] + '.' + row.get('format', 'zip'))
@@ -132,7 +132,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', type=Path, default=ROOT)
     parser.add_argument('--tools-root', type=Path)
-    parser.add_argument('--features', default='comics,account,upscale,legacy')
+    parser.add_argument('--features', default='comics,upscale,desktop')
     parser.add_argument('--kindlegen', type=Path, help='An existing, separately installed KindleGen executable')
     parser.add_argument('--site', choices=('uk', 'us', 'jp'))
     parser.add_argument('--reuse-existing', action='store_true')
@@ -141,16 +141,18 @@ def main():
     if os.name != 'nt' or sys.version_info < (3, 13):
         parser.error('This release supports Windows and Python 3.13 or later.')
     features = {value.strip() for value in args.features.split(',') if value.strip()}
-    if features - {'comics', 'account', 'upscale', 'legacy', 'kc'}:
+    if features - {'comics', 'account', 'upscale', 'realcugan', 'realesrgan', 'legacy', 'kc', 'desktop'}:
         parser.error('Unknown dependency feature.')
     data = args.data_root.expanduser().resolve()
-    tools = args.tools_root.expanduser().resolve() if args.tools_root else data / '.tools'
+    tools = args.tools_root.expanduser().resolve() if args.tools_root else (TOOLS if data == ROOT else data / '.tools')
     tools.mkdir(parents=True, exist_ok=True)
     logs = tools / 'setup-logs'
     lock = json.loads((CODE / 'dependencies.lock.json').read_text(encoding='utf-8'))
     receipts = []
     print('Preparing the isolated command runtime...', flush=True)
     requirements = [CODE / 'requirements/runtime.txt']
+    if 'desktop' in features:
+        requirements.append(CODE / 'requirements/desktop.txt')
     if 'account' in features:
         requirements.append(CODE / 'requirements/account.txt')
     runtime = ensure_python(tools / 'runtime', requirements, logs)

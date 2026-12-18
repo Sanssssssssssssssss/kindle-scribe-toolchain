@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import kindle_bundle_account as account
+import kindletool.library.bundle_account as account
 
 
 class CleanupAccount:

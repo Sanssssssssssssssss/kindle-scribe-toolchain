@@ -10,8 +10,25 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from kindle_source import download, download_image, load_backend
-from kindle_workflow import main, source_chapters
+from kindletool.comics.source import CHAPTER, GROUP, download, download_image, load_backend, ordered_pages
+from kindletool.comics.workflow import main, source_chapters
+
+
+class OrderingTest(unittest.TestCase):
+    def test_source_order_is_not_filename_order_and_signatures_can_rotate(self):
+        chapter = {'uuid': 'c', 'size': 3}
+        def result(words, urls, key):
+            contents = [{'url': f'https://example.org/{page}?token={key}'} for page in urls]
+            return ordered_pages({'chapter': {**chapter, 'words': words, 'contents': contents}}, chapter)
+        data, fingerprint = result([2, 0, 1], 'cab', 1)
+        self.assertEqual([p['url'].split('?')[0][-1] for p in data['chapter']['contents']], list('abc'))
+        self.assertEqual(result([1, 2, 0], 'bca', 2)[1], fingerprint)
+        self.assertNotEqual(result([1, 0, 2], 'bca', 2)[1], fingerprint)
+        for bad in ([1, 2, 3], [0, 0, 1], [1], [False, 1, 2], None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'permutation'):
+                result(bad, 'abc', 1)
+        with self.assertRaisesRegex(ValueError, 'length'):
+            result([0, 1], 'ab', 1)
 
 
 class SourceTest(unittest.TestCase):
@@ -93,8 +110,8 @@ class SourceTest(unittest.TestCase):
         self.backend.get_chapter.side_effect = [self.details[0], OSError('offline'), self.details[1]]
         job = self.root / 'job'
         command = ['fetch', 'comic', '--job', str(job)]
-        with patch('kindle_source.load_backend', return_value=self.backend), \
-                patch('kindle_workflow.build_job') as build, patch('builtins.print'):
+        with patch('kindletool.comics.source.load_backend', return_value=self.backend), \
+                patch('kindletool.comics.workflow.build_job') as build, patch('builtins.print'):
             with self.assertRaisesRegex(OSError, 'offline'):
                 main(command)
             build.assert_not_called()
@@ -142,6 +159,36 @@ class SourceTest(unittest.TestCase):
         self.backend.get_group_chapters.return_value.pop()
         with self.assertRaisesRegex(ValueError, 'incomplete chapter list'):
             download(self.backend, args)
+
+    def test_resume_refuses_changed_page_identity_before_writing(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        first = self.details[0]['chapter']
+        first['contents'][1]['url'] += '-second'
+        first['words'] = [1, 0]
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+            args.max_images = None
+            first['words'] = [0, 1]
+            self.backend.get_chapter.side_effect = self.details
+            calls = self.handler.calls
+            with self.assertRaisesRegex(ValueError, 'identity changed'):
+                download(self.backend, args)
+        self.assertEqual(self.handler.calls, calls)
+        self.assertEqual(len(list(path.rglob('*.jpg'))), 2)
+
+    def test_legacy_order_requires_new_destination_without_invalidating_receipts(self):
+        args = self.prepare_group()
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+        receipt = next(path.rglob(CHAPTER))
+        data = json.loads(receipt.read_text('utf-8'))
+        del data['order_sha256']
+        receipt.write_text(json.dumps(data), 'utf-8')
+        previous = (path / GROUP).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'earlier download'):
+            download(self.backend, args)
+        self.assertEqual((path / GROUP).read_bytes(), previous)
 
 
 if __name__ == '__main__':

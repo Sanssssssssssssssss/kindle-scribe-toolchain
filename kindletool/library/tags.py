@@ -7,7 +7,7 @@ from pathlib import Path
 from time import sleep
 import unicodedata
 from urllib.parse import quote
-from kindle_paths import SITE
+from kindletool.paths import SITE
 
 
 def add_tag_commands(subparsers):
@@ -152,7 +152,7 @@ def collection_match(collections, name):
 
 
 def create_account_collection(client, name):
-    from kindle_amazon import AccountError
+    from kindletool.library.amazon import AccountError
 
     problem = None
     try:
@@ -197,7 +197,7 @@ def checked_groups(plan, site, login):
 
 
 def apply_account_plan(client, login, plan):
-    from kindle_amazon import AccountError
+    from kindletool.library.amazon import AccountError
 
     groups = checked_groups(plan, client.origin.removeprefix('https://'), login)
     current = index_books(client.snapshot())
@@ -254,7 +254,7 @@ def apply_account_plan(client, login, plan):
 
 
 def run_account(args, catalog):
-    from kindle_amazon import SITES, session
+    from kindletool.library.amazon import SITES, session
 
     if args.account_action == 'plan' and args.limit < 0:
         raise ValueError('--limit 必须是零或正整数。')
@@ -283,7 +283,7 @@ def run_account(args, catalog):
 
 def run_tags(args, catalog):
     if args.tag_action == 'local':
-        from kindle_local_tags import run
+        from kindletool.library.local_tags import run
         result = run(catalog.parent.parent, args.local_action, args.apply)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return int(bool(result.get('pending')))

@@ -6,11 +6,16 @@ import json
 from pathlib import Path
 from time import sleep
 
-from kindle_amazon import session
-from kindle_bundles import ROOT, read_json, write_json
-from kindle_tags import create_account_collection
-from kindle_registry import merge as merge_registry
-from kindle_paths import SITE
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from kindletool.library.amazon import session
+from kindletool.comics.bundles import ROOT, read_json, write_json
+from kindletool.library.tags import create_account_collection
+from kindletool.library.registry import merge as merge_registry
+from kindletool.paths import SITE
 
 
 def wait_count(client, collection_id, expected, attempts=30):

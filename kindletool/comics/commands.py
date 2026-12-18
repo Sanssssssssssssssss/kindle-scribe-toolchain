@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-from kindle_paths import CODE_ROOT, TOOLS
+from kindletool.paths import CODE_ROOT, TOOLS
 
 
 COPYMANGA_DEFAULT_API_DOMAIN = 'api.copy202601.com'
@@ -17,7 +17,7 @@ COPYMANGA_LEGACY_API_DOMAIN = 'api.2025copy.com'
 
 
 def copymanga_api_domain(settings):
-    from kindle_paths import settings as tool_settings
+    from kindletool.paths import settings as tool_settings
     override = os.environ.get('KINDLETOOL_MANGA_API_DOMAIN') or tool_settings().get('manga_api_domain')
     if override:
         return override.strip()
@@ -66,14 +66,14 @@ def run_manga(args, root):
     epub = tools / 'manga-epub-automation' / 'Invoke-EpubUpscalePipeline.ps1'
     action = args.manga_action
     if action == 'pipeline':
-        from kindle_workflow import main
+        from kindletool.comics.workflow import main
         return main(['--help'] if args.pipeline_help else args.arguments)
 
     if action == 'organize':
-        return subprocess.call([sys.executable, str(CODE_ROOT / 'kindle_bundles.py'), *args.arguments],
+        return subprocess.call([sys.executable, str(CODE_ROOT / 'kindletool/comics/bundles.py'), *args.arguments],
                                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
     if action == 'reading-direction':
-        return subprocess.call([sys.executable, str(CODE_ROOT / 'kindle_direction.py'), *args.arguments],
+        return subprocess.call([sys.executable, str(CODE_ROOT / 'kindletool/comics/direction.py'), *args.arguments],
                                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
 
     if action == 'doctor':
@@ -108,7 +108,7 @@ def run_manga_source(script, loader_root, arguments):
     if not script.is_file():
         raise ValueError('找不到现有漫画工具的轻量 Python 后端。')
     domain = copymanga_api_domain(loader_root / 'config' / 'settings.json')
-    return subprocess.call([sys.executable, str(CODE_ROOT / 'kindle_source.py'), '--backend-file', str(script),
+    return subprocess.call([sys.executable, str(CODE_ROOT / 'kindletool/comics/source.py'), '--backend-file', str(script),
                             '--api-domain', domain, *arguments], cwd=Path.cwd())
 
 
@@ -146,7 +146,7 @@ def run_portable_epub_upscale(args, root):
     from uuid import uuid4
     from xml.etree import ElementTree as ET
     from zipfile import ZipFile
-    from kindle_workflow import convert_chapter, digest
+    from kindletool.comics.workflow import convert_chapter, digest
     source = args.file.resolve(strict=True)
     if source.suffix.lower() != '.epub':
         raise ValueError('请选择 EPUB 漫画。')
@@ -170,7 +170,7 @@ def run_portable_epub_upscale(args, root):
     chapter = {'number': 1, 'label': title, 'files': [{'file': str(source),
                'sha256': digest(source), 'bytes': source.stat().st_size}]}
     package = convert_chapter(job, {'profile':'KS', 'authors':authors or ['Unknown'], 'upscale':True, 'crop':0}, chapter)
-    from kindle_bundles import prepare_source, write_json
+    from kindletool.comics.bundles import prepare_source, write_json
     proof = prepare_source(job, {'local_file':str(package), 'sha256':digest(package),
         'encryption':0, 'path':'local/epub-upscale', 'area':'local'})
     shutil.copyfile(package, destination)

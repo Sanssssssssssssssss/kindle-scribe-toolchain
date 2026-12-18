@@ -6,12 +6,12 @@ from html import unescape
 from pathlib import Path, PurePosixPath
 from time import sleep
 
-from kindle_amazon import session
-from kindle_bundles import read_json, write_json
-from kindle_bundle_labels import wait_count
-from kindle_registry import load, merge
-from kindle_tags import create_account_collection
-from kindle_paths import SITE
+from kindletool.library.amazon import session
+from kindletool.comics.bundles import read_json, write_json
+from kindletool.library.bundle_labels import wait_count
+from kindletool.library.registry import load, merge
+from kindletool.library.tags import create_account_collection
+from kindletool.paths import SITE
 
 
 def archived_books(root, registry):

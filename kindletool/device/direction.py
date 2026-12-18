@@ -8,15 +8,15 @@ from pathlib import Path
 import sys
 from uuid import uuid4
 
-CODE_ROOT = Path(__file__).resolve().parent
+CODE_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE_ROOT))
-from kindle_paths import ROOT
+from kindletool.paths import ROOT
 
-from kindle_bundle_device import CoverKindle, send_cover
-from kindle_bundles import read_json, write_json
-from kindle_device import (WindowsMTP, archive_book, backup_file, checked_parts, device_hash,
+from kindletool.device.transfer import CoverKindle, send_cover
+from kindletool.comics.bundles import read_json, write_json
+from kindletool.device.mtp import (WindowsMTP, archive_book, backup_file, checked_parts, device_hash,
                            device_id, inventory, load_backup, send_file, verify_backup)
-from kindle_direction import commit_current_files, digest
+from kindletool.comics.direction import commit_current_files, digest
 
 
 def retain_notes(device, storage, backup, entries, book_path):

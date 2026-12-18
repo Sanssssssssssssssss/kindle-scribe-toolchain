@@ -1,84 +1,59 @@
 # Kindle Scribe Toolchain
 
-用一句「想看哪部漫画」或「哪本看完了」，调用可版本管理的 CLI、Skill 和插件，完成查找、分册、超分、传书、标签及归档。
+用 Windows CLI 和 `kindle-scribe` 技能找书、制作电脑 PDF 或 Scribe 分册、验收成品、传书、分类和归档。2.2.0 支持仅在本机准备。已有页图时，做 PDF 只需 Python 3.13 或 3.14 和桌面依赖。
 
-支持 Windows、Python 3.13+。USB 和格式校验需要 Calibre；原生固定版式 MOBI 还需要用户已有的 KindleGen。设备保持原厂注册即可使用 USB 和账号标签；KC/SSH 是已有运行环境的可选入口。
+[给 agent 的操作说明](skills/kindle-scribe/SKILL.md) · [阅读规则](skills/kindle-scribe/references/rules.md) · [优化计划与数据](docs/optimization.md) · [验收方法](docs/verification.md)
 
-## 安装
+## 从干净目录开始
 
-```powershell
-git clone https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain.git
-cd kindle-scribe-toolchain
-python scripts/bootstrap.py --data-root 'D:/KindleLibrary' --install-skill
-python skills/kindle-scribe/scripts/kindle.py doctor
-```
-
-已有依赖可加 `--tools-root <目录> --reuse-existing`；其他亚马逊站点用 `--site us` 或 `--site jp`。原生编译器可通过 `--kindlegen <程序路径>` 指定。bootstrap 将工具装入数据目录，账号会话留在本机，书库不会写入插件缓存。
-
-`skills/kindle-scribe/scripts/kindle.py` 自动选择项目运行环境；下列简写 `python kindle.py` 适用于已安装所需 Python 依赖的源码环境。也可以将脚本路径替换为技能入口。
-
-## 从漫画到设备
-
-先搜索，选定作品标识和版本。下例会下载选定分组并在电脑上生成已校验的合订本。完成后重复同一条 `fetch` 可离线校验，无需再次请求源站。
+在有访问权限的仓库检出目录或解压后的插件根目录运行 PowerShell。首次安装把数据放在用户目录。已有书库时沿用原配置，省略 `--data-root`。需要同时安装独立技能时加 `--install-skill`。
 
 ```powershell
-python kindle.py manga search '作品名'
-python kindle.py manga source comic '作品标识' --json
-python kindle.py manga pipeline fetch '作品标识' --group default --job 'reading/jobs/作品-v1'
-python kindle.py manga pipeline status --job 'reading/jobs/作品-v1'
+$library = Join-Path $env:USERPROFILE 'KindleLibrary'
+python scripts/bootstrap.py --features desktop --data-root $library
+$cli = (Resolve-Path skills/kindle-scribe/scripts/kindle.py).Path
+python $cli doctor --require desktop
+$homeDir = (python $cli doctor | ConvertFrom-Json).data_root
 ```
 
-如需同时传书和打标签，接好设备后在 `fetch` 后加 `--install --tags`。已经建好任务时，使用 `manga pipeline run --job <任务目录> --install --tags`。可用 `--limit 2` 只取前两章，完整版本另建任务。
-
-已有本地页图或压缩包时可以分步操作。
+技能入口会选择安装好的 Python。用以下自检在独立目录生成 9 张测试图，实际做书、重跑、渲染验收并检查错误处理。
 
 ```powershell
-python kindle.py manga pipeline plan --input 'inbox/pages/所选作品/正篇' --title '作品名' --author '作者' --job 'reading/jobs/本地作品'
-python kindle.py manga pipeline build --job 'reading/jobs/本地作品'
-python kindle.py manga pipeline install --job 'reading/jobs/本地作品'
-python kindle.py manga pipeline tags --job 'reading/jobs/本地作品'
+$python = Join-Path (python $cli doctor | ConvertFrom-Json).tools_root 'runtime/Scripts/python.exe'
+& $python scripts/accept.py run --work (Join-Path $env:TEMP ([guid]::NewGuid()))
 ```
 
-查找接口复用带来源记录的轻量适配器，源站域名可配置。章节和页面按数字排序；任务锁定源文件摘要，默认每本不超过 900 页、350 MiB 资源，保留作者、封面和章节目录。默认原页序、向左划下一页、无裁边；需要时在 `plan` 加 `--upscale`、`--crop 1`。单个章节超过预算会停止并要求先拆分。
+## 在本机做好一本漫画
 
-`build` 可断点重跑，编译后检查封面、作者、原生目录、图片解码和文件摘要。`install` 逐本回读，不清理其他书；`run --install --tags` 可连续执行已规划任务。标签的账号回读与设备联网同步后的显示分别记录，完整目录入口为「#所有标签」。
-
-## 阅读与维护
+把有权使用的图片按每话一个文件夹放入 `inbox/作品名`，文件夹、页码按数字排序。将下面的作品名和作者换成本次书目。任务目录放在输入文件夹之外。
 
 ```powershell
-python kindle.py reading want '作品名'
-python kindle.py reading find '作品名'
-python kindle.py reading finish '作品名 - 01 卷01-04'
-python kindle.py tags local sync --apply
-python kindle.py reading sync
-python kindle.py device status
+$pages = Join-Path $homeDir 'inbox/作品名'
+$job = Join-Path $homeDir 'reading/jobs/作品名-v1'
+python $cli manga pipeline prepare --input $pages --title '作品名' --author '作者' --format pdf --job $job
+python $cli manga pipeline verify --target pdf --job $job
 ```
 
-看完整个文件才归档该册；只有明确读完整套才加 `reading finish --series`。归档包含书籍和可读出的 `.sdr`，校验后清理本机；原生标签清理会保留未读本地成员和账号成员。云端下载的移除与永久删除分开处理，后者必须有对应范围的明确授权。
+验收返回 `state=passed`、每册路径、页数和 SHA-256。PDF 在 `ready/作品名/电脑阅读`。同一任务可重跑。改动源页、分册预算或超分引擎时用新任务，其他版本用可区分的书名。
 
-`comic <文件> --profile KS` 提供 PDF 转换，`manga epub-upscale <文件> --plan` 预检 EPUB 超分。旧仓库接口保留在 `manga loader` 和 `manga epub-upscale --legacy`。USB 能读出容量；原厂 Wi-Fi 浏览器可配合 `library add`、`wifi` 传书，尚无任意远程文件管理接口。
+| 用户请求 | 入口和完成条件 |
+| --- | --- |
+| 只查找、先别发 | `reading find '作品名' --local-only`。缺文件用 `reading want '作品名' --local-only` 登记。需要素材时按[查找与选版](skills/kindle-scribe/references/manga.md)继续 |
+| 要 Scribe 版 | [安装原生工具](skills/kindle-scribe/references/setup.md)后用 `--format native` 和 `verify --target native`。已有图片任务可直接 `manga pipeline build --job $job` |
+| 传书、分类 | 明确要求后，依次用 `install`、`verify --target usb`、`tags`、`verify --target tags`。每步带 `manga pipeline` 前缀和 `--job $job` |
+| 读完一册 | 唯一定位完整文件，按[归档流程](skills/kindle-scribe/references/library.md)留存原书与可读的阅读资料，验收后再移除 |
 
-## Skill 与插件
+默认原页序、左划前进、无裁边，每册上限 900 页与 350 MiB。`--upscale` 只对偏小页采用 Waifu2x，另有 `--engine realcugan` 与 `--engine realesrgan`。USB 和原生校验需要 Calibre，原生编译还需要已有的 KindleGen。账号和旧项目接口按需启用。
 
-根目录 `plugin.json` 是可移植插件清单，`.codex-plugin/plugin.json` 提供 Codex 兼容信息，`.agents/plugins/marketplace.json` 指向本插件。
+## 仓库结构
 
-```powershell
-codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.1.0
-```
+| 目录 | 内容 |
+| --- | --- |
+| `kindle.py`、`kindletool/` | CLI，`comics/` 负责来源和制书，`library/` 负责阅读、标签和账号，`device/` 负责设备 |
+| `skills/kindle-scribe/` | 触发条件、操作范围、入口脚本和按场景加载的说明 |
+| `scripts/`、`tests/` | 安装、验收、基准、打包和回归用例 |
+| `requirements/`、`dependencies.lock.json`、`vendor/`、`patches/` | 固定的依赖、上游来源与补丁 |
+| `plugin.json`、`.codex-plugin/`、`.agents/plugins/` | 插件清单与本地市场入口 |
+| `docs/`、`examples/` | 验收记录、设备说明和授权格式示例 |
 
-桌面端重新载入后从该来源安装；bootstrap 也可独立安装 `kindle-scribe` skill。打包方式遵循 [OpenAI 插件文档](https://developers.openai.com/plugins/build/plugins)。
-
-## 版本、数据与验证
-
-代码版本在 `kindle_paths.py` 和两个插件清单中保持一致。依赖仓库固定到 `dependencies.lock.json` 的提交，Python 依赖固定在 `requirements/`；模型包及便携解包程序校验 SHA-256，旧仓库修复保存在 `patches/`。开发检查先安装 `requirements/development.txt`。
-
-配置位于 `%LOCALAPPDATA%/KindleTool/settings.json`。`KINDLETOOL_HOME`、`KINDLETOOL_TOOLS`、`KINDLETOOL_CONFIG` 可覆盖本机位置。书籍、任务、备份、账号状态和测试产物均不进入 Git 或发布包。
-
-```powershell
-python -m unittest discover -s tests -p 'test_*.py'
-python scripts/smoke_native.py --output '<独立测试目录>'
-python scripts/benchmark_native.py --baseline '<旧版源码目录>' --output '<新测试目录>'
-python scripts/build_release.py --output '<发布目录>'
-```
-
-[详细工作流](skills/kindle-scribe/SKILL.md) · [验证范围](docs/verification.md) · [更新记录](CHANGELOG.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
+配置在 `%LOCALAPPDATA%/KindleTool/settings.json`，位置可覆盖。书库、账号会话和临时任务放在本机数据目录。发布采用 Git 文件清单，依赖按提交或摘要锁定。详见[更新记录](CHANGELOG.md)和[第三方来源](THIRD_PARTY_NOTICES.md)。

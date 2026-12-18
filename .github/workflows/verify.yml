@@ -17,10 +17,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install verification dependencies
-        run: python -m pip install -r requirements/runtime.txt -r requirements/development.txt
-      - name: Run invariant and workflow tests
-        run: python -X utf8 -m unittest discover -s tests -p 'test_*.py'
-      - name: Validate plugin and skill metadata
-        run: python -X utf8 scripts/validate_package.py
+        run: python -m pip install -r requirements/runtime.txt -r requirements/desktop.txt -r requirements/development.txt
+      - name: Verify the skill, independent output, invariants and plugin metadata
+        run: python -X utf8 scripts/accept.py run --suite --work ".preview/agent gate"
       - name: Check clean release contents
         run: python -X utf8 scripts/build_release.py --output .preview/release

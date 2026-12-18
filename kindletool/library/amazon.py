@@ -16,7 +16,7 @@ CONTENT = '/hz/mycd/digital-console/contentlist/pdocs/dateDsc/'
 PAGE_SIZE = 50
 OWNERSHIP = (('KindlePDoc', 'pdocs', 'Desktop'), ('Ebook', 'booksAll', 'LargeDesktop'))
 PROFILE_ROOT = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'KindleTool' / 'Amazon'
-from kindle_paths import TOOLS
+from kindletool.paths import TOOLS
 
 DEPENDENCIES = TOOLS / 'kindle-account-python'
 

@@ -17,11 +17,15 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, ZIP_STORED
 
-from kindle_catalog import comic_order_key
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from kindletool.library.catalog import comic_order_key
 from kindle import calibre
 
 
-from kindle_paths import CODE_ROOT, ROOT, TOOLS
+from kindletool.paths import CODE_ROOT, ROOT, TOOLS
 NS = {'opf': 'http://www.idpf.org/2007/opf', 'dc': 'http://purl.org/dc/elements/1.1/'}
 
 
@@ -76,7 +80,7 @@ def prepare_source(job, entry):
             raise ValueError('The archived source failed checksum verification.')
     stage.mkdir(parents=True, exist_ok=True)
     if source.suffix.casefold() == '.epub':
-        from kindle_workflow import extract_epub
+        from kindletool.comics.workflow import extract_epub
         packages = [extract_epub(source, stage / 'book')]
     else:
         with (stage / 'unpack.log').open('w', encoding='utf-8') as log:
@@ -282,7 +286,7 @@ def build_bundle(job, plan):
     environment = dict(os.environ)
     environment['TEMP'] = environment['TMP'] = str(stage)
     with (stage / 'kindlegen.log').open('w', encoding='utf-8') as log:
-        from kindle_paths import settings
+        from kindletool.paths import settings
         kindlegen = Path(settings().get('kindlegen') or TOOLS / 'kindlegen' / 'bin' / 'kindlegen.exe')
         result = subprocess.run([str(kindlegen),
                                  '-dont_append_source', '-locale', 'en', str(package)], env=environment,
@@ -292,8 +296,13 @@ def build_bundle(job, plan):
     sys.path.insert(0, str(TOOLS / 'kcc-13.0.4'))
     from kindlecomicconverter.dualmetafix import DualMobiMetaFix
     DualMobiMetaFix(str(package.with_suffix('.mobi')), plan['id'].encode('utf-8'), True)
+    if 'max_output_bytes' in plan:
+        from kindletool.comics.hd import compact_hd
+        report = compact_hd(package, plan['max_output_bytes'])
+        if report:
+            write_json(stage / 'hd-optimization.json', report)
     with (stage / 'verification.log').open('w', encoding='utf-8') as log:
-        subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_bundle_device.py'),
+        subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/transfer.py'),
                         '--', 'verify', str(stage / 'plan.json')], check=True, stdout=log, stderr=subprocess.STDOUT)
     return read_json(proof)
 
@@ -352,7 +361,7 @@ def build(job, watch, workers=2, *, workflow_sources=None):
     if finished_sources and len(completed) == len(candidates):
         receipt = {'books': len(completed), 'series': len(expected), 'source_files': len(selected)}
         if options:
-            from kindle_workflow import digest
+            from kindletool.comics.workflow import digest
             receipt.update(source_hash=options['source_hash'], results_sha256=digest(job / 'build-results.json'))
         write_json(job / 'build-complete.json', receipt)
     elif options:
@@ -375,17 +384,17 @@ def main():
             parser.error('--workers must be positive')
         build(job, args.watch, args.workers)
     elif args.action == 'install':
-        command = [calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_bundle_device.py'), '--', 'install', str(job)]
+        command = [calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/transfer.py'), '--', 'install', str(job)]
         if args.watch:
             command.append('--watch')
         subprocess.run(command, check=True)
     elif args.action in ('repair-tags', 'publish-tags'):
-        command = [sys.executable, str(CODE_ROOT / 'kindle_bundle_labels.py'), '--job', str(job)]
+        command = [sys.executable, str(CODE_ROOT / 'kindletool/library/bundle_labels.py'), '--job', str(job)]
         if args.action == 'publish-tags':
             command.append('--refresh-all')
         subprocess.run(command, check=True)
     elif args.action in ('tags', 'cloud-cleanup'):
-        command = [sys.executable, str(CODE_ROOT / 'kindle_bundle_account.py'), args.action, '--job', str(job)]
+        command = [sys.executable, str(CODE_ROOT / 'kindletool/library/bundle_account.py'), args.action, '--job', str(job)]
         if args.watch:
             command.append('--watch')
         if args.apply:

@@ -8,7 +8,7 @@ from shlex import quote
 import subprocess
 
 from calibre.devices.mtp.filesystem_cache import FilesystemCache
-from kindle_device import Kindle
+from kindletool.device.mtp import Kindle
 
 
 class NativeKindle(Kindle):

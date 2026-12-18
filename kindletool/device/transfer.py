@@ -21,11 +21,11 @@ from calibre.ebooks.mobi.reader.headers import MetadataHeader
 from calibre.utils.logging import default_log
 
 
-CODE_ROOT = Path(__file__).resolve().parent
+CODE_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE_ROOT))
-from kindle_paths import ROOT, TOOLS
-from kindle_bundles import read_json, write_json
-from kindle_device import Kindle, WindowsMTP, archive_book, device_hash, device_id, load_backup, send_file, verify_backup
+from kindletool.paths import ROOT, TOOLS
+from kindletool.comics.bundles import read_json, write_json
+from kindletool.device.mtp import Kindle, WindowsMTP, archive_book, device_hash, device_id, load_backup, send_file, verify_backup
 
 
 def exth_fields(stream, offsets, number, file_size):
@@ -235,7 +235,7 @@ def retire_previous_bundles(device, storage, job, snapshot, completed):
 
 def install(job, watch):
     if (job / 'workflow.json').exists():
-        from kindle_workflow import checked_build
+        from kindletool.comics.workflow import checked_build
         checked_build(job)
     while read_json(job / 'backup-progress.json')['state'] != 'all_books_archived':
         if not watch:

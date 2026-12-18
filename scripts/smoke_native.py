@@ -15,7 +15,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
-    from kindle_paths import TOOLS
+    from kindletool.paths import TOOLS
     sandbox = args.output.resolve()
     sandbox.mkdir(parents=True, exist_ok=True)
     from PIL import Image, ImageDraw
@@ -51,8 +51,14 @@ def main():
     subprocess.run([*base, 'build', '--job', str(job), '--workers', '2'], check=True, env=environment)
     repeated = json.loads((job / 'build-results.json').read_text(encoding='utf-8'))
     assert {row['id']: row['sha256'] for row in repeated} == sums
+    verification = subprocess.run([*base, 'verify', '--target', 'native', '--job', str(job)],
+                                  capture_output=True, encoding='utf-8', check=True, env=environment)
+    report = json.loads(verification.stdout)
+    if (report['state'] != 'passed' or report['pages'] != 6 or report['device_ui_verified']
+            or [r['sha256'] for r in report['books']] != [r['sha256'] for r in repeated]):
+        raise ValueError('Public native verifier does not agree with the generated fixture')
     sys.path.insert(0, str(root))
-    from kindle_direction import inspect
+    from kindletool.comics.direction import inspect
     for row in repeated:
         assert set(inspect(row['file'])['directions']) == {'ltr'}
         with Path(row['file']).open('rb') as stream:

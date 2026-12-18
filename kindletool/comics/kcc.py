@@ -10,6 +10,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 def batch_images(job, pending, kcc, workers):
     """Use separate processes because KCC's options and temporary paths are global."""
     if not pending or len(kcc) != 2:
@@ -32,8 +36,8 @@ def batch_images(job, pending, kcc, workers):
 
 def worker(job, threads):
     from multiprocessing.pool import ThreadPool
-    from kindle_paths import TOOLS
-    from kindle_workflow import IMAGES, convert_chapter, read_profile
+    from kindletool.paths import TOOLS
+    from kindletool.comics.workflow import IMAGES, convert_chapter, read_profile
     sys.path.insert(0, str(TOOLS / 'kcc-13.0.4'))
     from kindlecomicconverter import comic2ebook as kcc
     from PIL import ImageFile
