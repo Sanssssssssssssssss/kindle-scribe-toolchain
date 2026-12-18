@@ -154,7 +154,9 @@ class CleanupTest(unittest.TestCase):
                 queue.finish_book({'path': path, 'status': 'queued', 'backup_id': 'verified',
                                    'can_archive_remove': True}, 'reader')
                 queue.save()
-                self.assertEqual(tags.archived_books(root, registry), {'done': str(archive)})
+                retired = tags.archived_books(root, registry)
+                self.assertEqual(set(retired), {'done'})
+                self.assertTrue(archive.samefile(retired['done']))
 
     def test_resume_after_rename_does_not_delete_or_duplicate_remaining_members(self):
         with TemporaryDirectory() as directory:
