@@ -4,8 +4,8 @@ import json
 import unittest
 from unittest.mock import patch
 
-from kindle_amazon import AmazonAccount
-from kindle_tags import account_plan, apply_account_plan
+from kindletool.library.amazon import AmazonAccount
+from kindletool.library.tags import account_plan, apply_account_plan
 
 
 class AccountFixture:
@@ -79,7 +79,7 @@ class KindleAccountTest(unittest.TestCase):
 
         account = LocalCollectionAccount(None, 'https://www.amazon.co.uk')
         documents = ['local-document-one', 'local-document-two', 'local-document-three']
-        with patch('kindle_amazon.sleep'):
+        with patch('kindletool.library.amazon.sleep'):
             account.add_local_books('collection', documents)
         self.assertEqual(members, set(documents))
 

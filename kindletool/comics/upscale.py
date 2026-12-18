@@ -9,9 +9,27 @@ import sys
 SCREEN = {'KS': (1860, 2480), 'KS3': (1986, 2648), 'KSCS': (1986, 2648)}
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.jp2', '.avif', '.bmp', '.tiff'}
 BATCH_SIZE = 32
+ENGINES = {
+    'waifu2x': ('models-cunet', '-1', 'scale2.0x_model'),
+    'realcugan': ('models-pro', '-1', 'up2x-no-denoise'),
+    'realesrgan': ('models', 'realesr-animevideov3', 'realesr-animevideov3-x2'),
+}
 
 
-def upscale_pages(root, source, staging, kcc, env, profile, *, staged_images=False):
+def engine_command(engine):
+    from kindletool.paths import TOOLS
+    model, mode, weights = ENGINES[engine]
+    binary = next((TOOLS / engine).rglob(engine + '-ncnn-vulkan.exe'), None)
+    if not binary or not all((binary.parent / model / (weights + ext)).is_file() for ext in ('.param', '.bin')):
+        feature = 'upscale' if engine == 'waifu2x' else engine
+        raise ValueError(f'Missing {engine}. Run python scripts/bootstrap.py --features {feature}')
+    # The default Real-CUGAN sync-gap pass produced flat pages on the line-art fixture.
+    options = ['-c', '0'] if engine == 'realcugan' else []
+    return [str(binary), '-m', str(binary.parent / model), '-n', mode, *options,
+            '-s', '2', '-t', '256', '-j', '1:1:1', '-f', 'png']
+
+
+def upscale_pages(root, source, staging, kcc, env, profile, *, staged_images=False, engine='waifu2x'):
     try:
         from PIL import Image, ImageOps
     except ImportError as error:
@@ -29,7 +47,7 @@ def upscale_pages(root, source, staging, kcc, env, profile, *, staged_images=Fal
         subprocess.run([*kcc, str(source), '--profile', profile, '--format', 'CBZ', '--noprocessing',
                         '--output', str(decoded), '--filename', 'pages'], check=True, env=env, stdout=sys.stderr)
         pages = decoded / 'pages'
-        from kindle_workflow import extract_archive
+        from kindletool.comics.workflow import extract_archive
         extract_archive(decoded / 'pages.cbz', pages)
     images = sorted(page for page in pages.rglob('*') if page.is_file() and page.suffix.lower() in IMAGES)
     if not images:
@@ -68,21 +86,16 @@ def upscale_pages(root, source, staging, kcc, env, profile, *, staged_images=Fal
     if not selected:
         return pages
 
-    from kindle_paths import TOOLS
-    tools = TOOLS / 'waifu2x'
-    binary = next(tools.rglob('waifu2x-ncnn-vulkan.exe'), None)
-    if binary is None or not (binary.parent / 'models-cunet').is_dir():
-        raise ValueError('找不到 Waifu2x Windows 程序和模型。请解压官方发布文件到 .tools/waifu2x。')
+    base_command = engine_command(engine)
     for inputs in sorted(originals.iterdir()):
         outputs = enhanced / inputs.name
         outputs.mkdir()
-        command = [str(binary), '-i', str(inputs), '-o', str(outputs), '-m', str(binary.parent / 'models-cunet'),
-                   '-n', '-1', '-s', '2', '-t', '256', '-j', '1:1:1', '-f', 'png']
+        command = [*base_command, '-i', str(inputs), '-o', str(outputs)]
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding='utf-8', errors='replace')
         failed = next((line for line in result.stdout.splitlines() if ' failed ' in line.lower()), '')
         if result.returncode or failed:
-            detail = failed or result.stdout.strip().split('\n')[-1]
+            detail = failed or result.stdout.strip().split('\n')[-1] or f'exit {result.returncode}'
             raise ValueError(f'超分在第 {int(inputs.name) + 1} 批中断 {detail}')
 
     for page, candidate, expected_size in selected:

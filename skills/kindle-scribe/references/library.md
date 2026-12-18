@@ -1,33 +1,25 @@
 # 书库、标签和归档
 
-```powershell
-python kindle.py device status
-python kindle.py device inventory --limit 0
-python kindle.py catalog
-python kindle.py reading find '作品名'
-python kindle.py reading finish '作品名 - 01 卷01-04'
-python kindle.py tags local sync --apply
-python kindle.py reading sync
-python kindle.py reading status
-```
+`$cli` 指向技能里的 `scripts/kindle.py`，`$job` 是绝对任务目录。按本次目标选一行执行。
 
-USB 使用支持数据传输的线，设备选择文件传输；一次只运行一个 MTP 命令。`device send` 与原生合订安装会回读 SHA-256。现有文件的移除先预览，实际移除必须保留书籍和可见 `.sdr` 的可校验备份。归档目录位于数据根目录的 `recovery`。
+| 目的 | 命令 | 约束 |
+| --- | --- | --- |
+| 在电脑找书 | `python $cli reading find '作品名' --local-only` | 查看 `local` 和缓存书目。`live=false` 时无法确认设备现状 |
+| 先登记 | `python $cli reading want '作品名' --local-only` | 可加 `--file` 准备单文件。查询用 `reading status` |
+| 恢复单文件投递 | `python $cli reading want '作品名' --allow-send` | 用户明确要传且匹配唯一才执行。分册任务另用 pipeline |
+| 盘点设备 | `python $cli device inventory --limit 0` | USB 文件传输模式。MTP 命令串行 |
+| 已读一册 | `python $cli reading finish '精确书名或设备文件路径'` | 会归档并移除。先用 `reading find` 匹配完整分册。明确整套才加 `--series` |
+| 核对归档与标签 | `python $cli tags local sync` | 预览后按范围加 `--apply`。未知成员和其他在读成员保留 |
+| 处理待办 | `python $cli reading sync` | 会执行多项已登记操作。先核对 `reading status`。仅查找或本机准备时跳过 |
 
-```powershell
-python kindle.py tags account login --site uk
-python kindle.py manga pipeline tags --job 'reading/jobs/作品-v1'
-python kindle.py manga organize status --job 'reading/jobs/已有合订任务'
-python kindle.py manga organize publish-tags --job 'reading/jobs/已有合订任务'
-python kindle.py manga reading-direction prepare --job 'reading/jobs/方向-v1' --library-job 'reading/jobs/已有合订任务' --direction ltr
-python kindle.py manga reading-direction install --job 'reading/jobs/方向-v1'
-```
+书籍和可读取的 `.sdr` 归档在数据目录的 `recovery` 下，校验通过再移除。多册任务按实际文件边界判断，读到一本中途先保留。`tags local sync --apply` 只清理已确认移除、归档完整的本地成员。未知成员或归档不匹配时保留标签并报告待处理。
 
-英国站是默认值；其他站点使用相应账号入口。设备已经识别本地文件后再发布标签更可靠。书库顶部横排只有部分快捷标签，完整系列目录从「#所有标签 / #All tags」打开。设备需要联网同步；批量导入后如果书库卡住，先保留任务回执，再做一次真正重启。不要把“未下载”数量解释为正在下载的队列。
+## 账号标签
 
-标签登记保存在 `catalog/本地合订本标签.json`，独立任务会合并登记，保留之前书籍。原生漫画的方向更新只改方向字段，不反转页序或更换书籍标识。账号回读和设备显示分别验收。
+仅当需要账号操作时按实际站点初始化 `python $cli tags account login --site uk`，可选站点见安装说明。Scribe 已识别书后再 `python $cli manga pipeline tags --job $job`，用 `python $cli manga pipeline verify --target tags --job $job` 核对凭证。系列登记在 `catalog/本地合订本标签.json`。
 
-`tags local sync --apply` 仅处理阅读队列中已移除且归档校验通过的整册。先保留仍在读的本地成员和账号成员，再更新标签；没有其他成员时移除空系列标签。存在未登记成员或归档不匹配时保留原标签并报告待处理，不删除云端书籍记录。
+书库顶部只展示部分快捷标签。联网同步后到「所有标签」看目标系列和册数。显示状态待读者确认。不要根据“未下载”数量推断队列长度。卡住时先保留任务回执，必要时请读者重启设备。
 
-`manga organize` 保留对已有已备份个人漫画的合订、替换和云端清理能力。清理范围来自任务清单，安装回读、原文件归档和新册覆盖必须完整。永久删除需 `authorization.json` 中的明确许可、目标数量和排序编号的 SHA-256；这与 `--apply` 一起构成执行条件。示例结构见仓库 `examples/cloud-authorization.example.json`，不得把示例当作实际授权。
+`manga organize` 用于已有的合订替换任务。永久删除要求本次明确授权、原书备份、新册覆盖和设备回读，`authorization.json` 中核对数量与排序编号的 SHA-256。示例在仓库 `examples/cloud-authorization.example.json`。仅移除下载或清理标签不授权云端删除。
 
-KC 和 SSH 功能只用于已有授权运行环境的设备；原厂 Scribe 不能仅靠上传脚本执行 KC。Wi-Fi 浏览器传书使用 `library add`、`wifi --host <电脑局域网地址>`；原厂系统尚无等价的任意远程文件管理接口。
+原厂 Scribe 可使用 USB 或 `library add`、`wifi --host <电脑局域网地址>` 配合设备浏览器取书。KC 和 SSH 只适用于已配置的授权运行环境。

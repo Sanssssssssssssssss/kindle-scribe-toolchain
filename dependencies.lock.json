@@ -57,6 +57,20 @@
         "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
         "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
       }
+    },
+    {
+      "name": "realcugan",
+      "feature": "realcugan",
+      "url": "https://github.com/nihui/realcugan-ncnn-vulkan/releases/download/20220728/realcugan-ncnn-vulkan-20220728-windows.zip",
+      "sha256": "c6e08d46c11704b1e3a1ada9ddd591cb5005f52f132136c8633ba25def400e01",
+      "license": "MIT"
+    },
+    {
+      "name": "realesrgan",
+      "feature": "realesrgan",
+      "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
+      "sha256": "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d",
+      "license": "BSD-3-Clause"
     }
   ],
   "external": [

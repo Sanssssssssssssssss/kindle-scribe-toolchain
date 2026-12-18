@@ -1,7 +1,7 @@
 import unittest
 
-from kindle_catalog import comic_order_key
-from kindle_bundles import plan_series
+from kindletool.library.catalog import comic_order_key
+from kindletool.comics.bundles import plan_series
 
 
 class ComicOrderTests(unittest.TestCase):

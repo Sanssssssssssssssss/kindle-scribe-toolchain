@@ -9,8 +9,8 @@
 !/THIRD_PARTY_NOTICES.md
 !/plugin.json
 !/dependencies.lock.json
-!/kindle*.py
-!/amazon_tag_export.js
+!/kindle.py
+!/kindletool/
 !/docs/
 !/scripts/
 !/skills/

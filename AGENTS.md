@@ -1,10 +1,11 @@
 # Kindle Scribe 工作方式
 
-通过 CLI 完成本项目任务；优先阅读 `skills/kindle-scribe/SKILL.md`，按需加载其 references。使用 `python kindle.py doctor` 核对环境。代码目录与持久数据目录由 `kindle_paths.py` 解析，不写死盘符或个人账号信息。
+通过 CLI 完成本项目任务；优先阅读 `skills/kindle-scribe/SKILL.md`，按需加载其 references。使用 `python kindle.py doctor` 核对环境。代码目录与持久数据目录由 `kindletool/paths.py` 解析，不写死盘符或个人账号信息。
 
 ## 阅读与归档
 
-- 想看时先 `reading find`，核对设备、inbox 和书库，避免重复。缺文件先登记 `reading want`，核对作品和来源版本后继续。
+- 想看时先查库存。仅本机或暂缓投递时用 `reading find --local-only` 和 `reading want --local-only`，已提供源图可直接准备。明确要求发送后才解除投递限制。
+- 本机页图用 `manga pipeline prepare --format pdf`。交付前用 `manga pipeline verify --target pdf|native|usb|tags --job <目录>`，按实际任务选一个目标。具体规则见 `skills/kindle-scribe/references/rules.md`。
 - 漫画的原生分册使用 `manga pipeline plan/build/install/tags`，按章节边界、页数和资源预算分册。默认原页序、LTR、无裁边，作者和封面必须保留。
 - 看完时先唯一定位完整文件；只有明确看完整套才用 `--series`。先归档书籍和可读出的 `.sdr`，回读校验后再移除。
 - `tags local sync --apply` 只清理阅读队列已确认移除、归档完整的本地成员；保持其他本地及账号成员，未知成员保留待处理。
@@ -17,7 +18,7 @@
 ## 开发与发布
 
 - 用 `rg` 查找；修改前检查现有任务和依赖，保护原文件及备份。
-- 对实质行为修改运行相关 unittest；发布前运行完整套件、技能校验、发布包检查和独立目录的真实转换验证。低影响文档修改不另写镜像测试。
+- 实质行为修改运行相关 unittest。发布前运行 `python scripts/accept.py run --suite --native --work <新目录>`、技能校验和发布包检查。解压到独立目录验证真实转换。低影响文档修改不另写镜像测试。
 - 用 `scripts/build_release.py` 生成基于 Git 清单的发布包，禁止打包账号资料、书库、依赖二进制、个人回执及实验输出。
 - 更新版本号、插件清单和更新记录；依赖用提交号或摘要固定，保留第三方来源与许可。推送前审阅暂存清单。
 - 报告简短，区分已登记、已整理、已回读和待处理；链接详细回执，不把模拟或账号接口结果称作实机验收。

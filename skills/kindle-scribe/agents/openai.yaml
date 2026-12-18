@@ -1,5 +1,6 @@
 interface:
   display_name: "Kindle Scribe"
-  short_description: "用 CLI 找漫画、整理分册超分、传书分类，并归档读完的书和阅读资料。"
+  short_description: "查找漫画，准备电脑 PDF 或 Scribe 分册，按需传书、分类和归档。"
+  default_prompt: "用 $kindle-scribe 将本机漫画整理成可验收的阅读分册。"
 policy:
   allow_implicit_invocation: true

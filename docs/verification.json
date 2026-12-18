@@ -1,86 +1,181 @@
 {
-  "version": "2.1.0",
-  "verified_on": "2026-12-13",
-  "supported_platform": "Windows",
-  "unit_tests": {
-    "passed": 49,
-    "failed": 0,
-    "python": "3.13.12"
-  },
-  "benchmark": {
-    "baseline_version": "2.0.0",
-    "input": "Generated 1200x1600 grayscale JPEG pages",
-    "timed_stages": [
-      "plan",
-      "build",
-      "resume"
-    ],
-    "compared_decoded_pixels_and_metadata": true,
-    "chapters": 12,
-    "pages": 288,
-    "workers": 2,
-    "baseline": {
-      "plan_s": 1.721,
-      "first_build_s": 52.13,
-      "resume_s": [
-        0.598,
-        0.427,
-        0.381
-      ],
-      "median_resume_s": 0.427,
-      "job_bytes": 70480151,
-      "books": 3
-    },
-    "current": {
-      "plan_s": 0.271,
-      "first_build_s": 19.335,
-      "resume_s": [
-        0.367,
-        0.329,
-        0.3
-      ],
-      "median_resume_s": 0.329,
-      "job_bytes": 50730733,
-      "books": 3
-    },
-    "matched_image_records": 303,
-    "speedup": 2.7,
-    "device_accessed": false
-  },
-  "native_conversion": {
+  "version": "2.2.1",
+  "verified_on": "2026-12-19",
+  "platform": "Windows",
+  "python": "3.13.12",
+  "acceptance": {
+    "schema_version": 1,
     "state": "passed",
-    "generated_source_pages": 6,
-    "native_books": 2,
-    "chapter_order": [
-      "chapter1",
-      "chapter2",
-      "chapter10"
-    ],
-    "authors_verified": true,
-    "covers_and_native_toc_verified": true,
-    "direction": "ltr",
-    "resume_checksums_unchanged": true,
-    "device_accessed": false
+    "volumes": 2,
+    "rendered_pages": 9,
+    "bookmarks": 3,
+    "unexpected_delivery_receipts": 0,
+    "unchanged_on_replay": true,
+    "truncated_pdf_rejected": true,
+    "missing_usb_rejected": true,
+    "invalid_plan_rejected": true,
+    "unit_tests": 61,
+    "plugin": {
+      "version": "2.2.1",
+      "skill": "kindle-scribe",
+      "pinned_repositories": 5,
+      "pinned_archives": 4,
+      "plugin_self_contained": true
+    },
+    "native": {
+      "state": "passed",
+      "generated_source_pages": 6,
+      "native_books": 2,
+      "chapter_order": [
+        "chapter1",
+        "chapter2",
+        "chapter10"
+      ],
+      "authors_verified": true,
+      "covers_and_native_toc_verified": true,
+      "direction": "ltr",
+      "resume_checksums_unchanged": true,
+      "device_accessed": false
+    },
+    "hd": {
+      "before_bytes": 10836676,
+      "bytes": 8097172,
+      "restored_images": 4,
+      "verified_jpegs": 7,
+      "matched_ordered_tiles": 6
+    }
   },
-  "fetch": {
-    "source": "synthetic fixture",
+  "independent_agent": {
+    "context": "fresh",
+    "volumes": 2,
+    "rendered_pages": 9,
+    "bookmarks": 3,
+    "unexpected_delivery_receipts": 0,
+    "scope": "local PDF only",
+    "tested_version": "2.2.0"
+  },
+  "download_loopback": {
+    "transport": "loopback HTTP/1.1",
+    "workers": 8,
+    "pages": 96,
+    "setup_ms": 30,
+    "response_ms": 4,
+    "ordered_hashes_match": true,
+    "samples": {
+      "baseline": [
+        {
+          "seconds": 0.5466,
+          "connections": 96
+        },
+        {
+          "seconds": 0.4506,
+          "connections": 96
+        },
+        {
+          "seconds": 0.448,
+          "connections": 96
+        }
+      ],
+      "pooled": [
+        {
+          "seconds": 0.1065,
+          "connections": 8
+        },
+        {
+          "seconds": 0.1038,
+          "connections": 8
+        },
+        {
+          "seconds": 0.1031,
+          "connections": 8
+        }
+      ]
+    },
+    "median_seconds": {
+      "baseline": 0.4506,
+      "pooled": 0.1038
+    },
+    "speedup": 4.34
+  },
+  "download_network": {
+    "workers": 4,
+    "pages": 12,
+    "identical_hashes": true,
+    "runs": [
+      {
+        "client": "baseline",
+        "seconds": 9.33,
+        "bytes": 2069026
+      },
+      {
+        "client": "pooled",
+        "seconds": 3.034,
+        "bytes": 2069026
+      },
+      {
+        "client": "pooled",
+        "seconds": 2.608,
+        "bytes": 2069026
+      },
+      {
+        "client": "baseline",
+        "seconds": 6.347,
+        "bytes": 2069026
+      }
+    ]
+  },
+  "upscale": {
     "pages": 6,
-    "authors": 2,
-    "native_books": 2,
-    "upscale": "320x480 to 640x960",
-    "native_toc_verified": true,
-    "cover_hashes_verified": true,
-    "offline_replay": true
+    "source": [
+      512,
+      704
+    ],
+    "references_sha256": "9ad4d40de6b85602e5250681adbfc2b852b87767454bdd2df1e87b7481cdec73",
+    "models": {
+      "waifu2x": {
+        "seconds": [
+          2.228,
+          2.06,
+          2.119
+        ],
+        "median_seconds": 2.119,
+        "luma_psnr_db": 24.32
+      },
+      "realcugan": {
+        "seconds": [
+          2.85,
+          2.974,
+          2.902
+        ],
+        "median_seconds": 2.902,
+        "luma_psnr_db": 18.97
+      },
+      "realesrgan": {
+        "seconds": [
+          2.132,
+          2.156,
+          2.24
+        ],
+        "median_seconds": 2.156,
+        "luma_psnr_db": 20.95
+      }
+    }
   },
-  "live_source_metadata": [
-    "search",
-    "comic",
-    "chapters"
-  ],
-  "isolated_tool_installation_reused": true,
-  "hardware_and_network": {
-    "physical_kindle_accessed": false,
-    "user_books_changed": false,
-    "amazon_account_changed": false
-  }
+  "live_device_exercised": false,
+  "live_account_exercised": false,
+  "review": {
+    "base_version": "2.2.0",
+    "verified_version": "2.2.1",
+    "independent_recheck": "passed",
+    "scenarios": [
+      "legacy_order_evidence",
+      "query_page_identity",
+      "active_reader_tag_protection",
+      "staged_source_replacement",
+      "tool_root_override",
+      "malformed_plan",
+      "interrupted_pdf_replay"
+    ]
+  },
+  "performance_sample_version": "2.2.0"
 }

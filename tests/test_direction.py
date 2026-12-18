@@ -5,7 +5,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from kindle_direction import digest, inspect, patch
+from kindletool.comics.direction import digest, inspect, patch
 
 
 IDENTITY = b'11111111-1111-4111-8111-111111111111'

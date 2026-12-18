@@ -3,6 +3,7 @@
 import ctypes
 from datetime import datetime, timezone
 from errno import EACCES, EAGAIN, EDEADLK
+from hashlib import file_digest, sha256
 import json
 import msvcrt
 import os
@@ -14,13 +15,34 @@ from time import monotonic, sleep
 import unicodedata
 from uuid import uuid4
 
-from kindle_catalog import NUMBERED, book_title, natural_key
+from kindletool.library.catalog import NUMBERED, book_title, natural_key
 
 
 NATIVE = {'.azw', '.azw1', '.azw3', '.azw4', '.kfx', '.mobi', '.pdf', '.prc', '.txt'}
 COMICS = {'.cbz', '.cbr', '.cb7', '.zip', '.rar', '.7z'}
 READING_FORMATS = ('.azw3', '.epub', '.pdf', '.mobi', '.cbz', '.cbr', '.cb7', '.fb2', '.docx', '.txt')
 FINISHED_WANTS = {'sent', 'on_device', 'finished'}
+
+
+def track_device_paths(queue, device_id, paths):
+    """A local request can change independently of any copies already on a reader."""
+    if device_id and paths:
+        active = queue.setdefault('active_device_paths', {})
+        active[device_id] = sorted(set(active.get(device_id, ())).union(paths))
+
+
+def content_hash(path):
+    if not path.is_dir():
+        with path.open('rb') as stream:
+            return file_digest(stream, 'sha256').hexdigest()
+    result = sha256()
+    for page in sorted(path.rglob('*')):
+        if page.is_symlink() or page.is_junction():
+            raise ValueError('请使用不含链接的漫画源目录。')
+        if page.is_file():
+            result.update(page.relative_to(path).as_posix().encode('utf-8') + b'\0')
+            result.update(bytes.fromhex(content_hash(page)))
+    return result.hexdigest()
 
 
 def now():
@@ -97,8 +119,12 @@ def add_commands(sub):
     find = commands.add_parser('find', help='从 Kindle 书单按名称找书')
     find.add_argument('title')
     find.add_argument('--series', action='store_true')
+    find.add_argument('--local-only', action='store_true', help='只读本地目录和缓存书单，不连接设备')
     want = commands.add_parser('want', help='记录想看，整理有文件的书并尝试传书')
     want.add_argument('title')
+    delivery = want.add_mutually_exclusive_group()
+    delivery.add_argument('--local-only', action='store_true', help='仅在电脑登记或准备，后续 sync 也不传书')
+    delivery.add_argument('--allow-send', action='store_true', help='明确解除该条目的本地限制并尝试发送')
     want.add_argument('--file', type=Path)
     want.add_argument('--source-url')
     want.add_argument('--author')
@@ -124,6 +150,9 @@ class ReadingQueue:
         self.inventory_path = directory / 'inventory.json'
         self.state = (json.loads(self.state_path.read_text(encoding='utf-8'))
                       if self.state_path.is_file() else {'want': [], 'finished': []})
+        for item in self.state['want']:
+            if item.get('status') in ('sent', 'on_device'):
+                track_device_paths(self.state, item.get('device_id'), item.get('device_paths'))
         self.inventory = None
         self.connection_error = None
 
@@ -147,7 +176,10 @@ class ReadingQueue:
         if snapshot is None and self.inventory_path.is_file():
             snapshot = json.loads(self.inventory_path.read_text(encoding='utf-8'))
         matches = select_books(snapshot, args.title, args.series, search=True) if snapshot else []
-        return {'live': self.inventory is not None, 'matched': len(matches),
+        key = title_key(args.title)
+        local = [str(path) for name in ('inbox', 'ready') for path in (self.root / name).glob('*')
+                 if key in title_key(path.name if path.is_dir() else path.stem)]
+        return {'live': self.inventory is not None, 'matched': len(matches), 'local': sorted(local),
                 'books': matches if args.series else matches[:40]}
 
     def want(self, args):
@@ -157,6 +189,10 @@ class ReadingQueue:
             item = {'id': 'W-' + uuid4().hex[:8], 'title': args.title.strip(), 'added': now(),
                     'status': 'waiting_for_source'}
             self.state['want'].append(item)
+        if args.local_only:
+            item['delivery'] = 'local_only'
+        elif args.allow_send:
+            item.pop('delivery', None)
         changes = {name: getattr(args, name) for name in
                    ('source_url', 'author', 'series', 'number', 'profile', 'comic', 'manga', 'upscale')
                    if getattr(args, name) is not None}
@@ -174,6 +210,8 @@ class ReadingQueue:
         item.update(changes)
         item['requested'] = now()
         self.save()
+        if item.get('delivery') == 'local_only' and args.file is None:
+            return item
         self.process_want(item)
         return item
 
@@ -207,7 +245,8 @@ class ReadingQueue:
         self.save()
 
     def deliver(self, item):
-        if self.inventory and not item.get('explicit_file'):
+        local = item.get('delivery') == 'local_only'
+        if not local and self.inventory and not item.get('explicit_file'):
             present = select_books(self.inventory, item['title']) or select_books(
                 self.inventory, item['title'], series=True)
             if present:
@@ -217,6 +256,13 @@ class ReadingQueue:
             if self.restore_for_reading(item):
                 return
         staged = Path(item['staged_file']) if item.get('staged_file') else None
+        if staged is not None:
+            source = Path(item['source_file']) if item.get('source_file') else None
+            if (not staged.is_file() or not source or not source.exists()
+                    or item.get('source_sha256') != content_hash(source)
+                    or item.get('staged_sha256') != content_hash(staged)):
+                item.pop('staged_file', None)
+                staged = None
         if staged is None or not staged.is_file():
             item['status'] = 'waiting_for_source'
             if item.get('source_file'):
@@ -236,12 +282,15 @@ class ReadingQueue:
                 comic = True
             suffix = '.pdf' if comic else suffix if suffix in NATIVE else '.azw3'
             staged = self.directory / 'staged' / item['id'] / uuid4().hex[:8] / (ebook_name(item['title']) + suffix)
+            before = content_hash(source)
             self.prepare(source, staged, item)
-            item['staged_file'] = str(staged)
+            if content_hash(source) != before:
+                raise ValueError('准备过程中源文件发生变化，请核对后重试。')
+            item.update(staged_file=str(staged), source_sha256=before, staged_sha256=content_hash(staged))
             item.pop('source_candidates', None)
-        item['status'] = 'ready'
+        item['status'] = 'ready_local' if local else 'ready'
         self.save()
-        if self.inventory is None:
+        if local or self.inventory is None:
             return
         sent = self.device('send', str(staged), '--device-id', self.inventory['device_id'])
         if not sent.get('verified'):
@@ -366,6 +415,11 @@ class ReadingQueue:
                 book['status'] = 'waiting_for_download_removal'
                 return
         book.update(status='removed', removed_at=now())
+        active = self.state.get('active_device_paths', {})
+        if fingerprint in active:
+            active[fingerprint] = [p for p in active[fingerprint] if p != path]
+            if not active[fingerprint]:
+                del active[fingerprint]
         self.inventory['books'] = [row for row in self.inventory['books'] if row['path'] != path]
         self.save_inventory()
         for item in self.state['want']:
@@ -380,7 +434,7 @@ class ReadingQueue:
             if job['status'] not in ('removed', 'needs_match', 'superseded'):
                 self.process_finish(job)
         for item in self.state['want']:
-            if item['status'] not in FINISHED_WANTS:
+            if item['status'] not in FINISHED_WANTS and item.get('delivery') != 'local_only':
                 self.process_want(item)
         self.save()
         return self.state
@@ -410,7 +464,10 @@ def run_reading(args, root, device, library, prepare):
                     raise ValueError('阅读队列被其他命令占用，请稍后再试。') from error
                 sleep(0.05)
         queue = ReadingQueue(root, directory, device, library, prepare)
-        if args.reading_action != 'status':
+        held = (args.reading_action == 'want' and not args.allow_send
+                and any(title_key(r['title']) == title_key(args.title) and r.get('delivery') == 'local_only'
+                        for r in queue.state['want']))
+        if args.reading_action != 'status' and not getattr(args, 'local_only', False) and not held:
             queue.connect()
         action = args.reading_action
         if action == 'status':

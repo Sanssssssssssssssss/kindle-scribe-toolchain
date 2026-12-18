@@ -14,9 +14,9 @@ from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-CODE_ROOT = Path(__file__).resolve().parent
+CODE_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE_ROOT))
-from kindle_paths import ROOT, TOOLS
+from kindletool.paths import ROOT, TOOLS
 KC = TOOLS / 'kc-ivy'
 if not (KC / 'plugin' / 'protocol.py').is_file():
     raise SystemExit('本机缺少 KC++ 1.0.30 源码，请参照 docs/kindle-kc.md 恢复依赖。')
@@ -30,8 +30,8 @@ from plugin.probe import prepare_probe
 from plugin.protocol import Invalid, canonical, digest, validate
 from plugin.transport import read
 
-from kindle_device import DeviceError, WindowsMTP
-from kindle_kc_link import NativeKindle, SSHKindle
+from kindletool.device.mtp import DeviceError, WindowsMTP
+from kindletool.device.kc_link import NativeKindle, SSHKindle
 
 
 EDIT = 'KC执行收藏夹任务-MTP.sh'

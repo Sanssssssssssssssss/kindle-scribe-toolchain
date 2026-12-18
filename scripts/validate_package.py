@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from kindle_paths import VERSION
+from kindletool.paths import VERSION
 
 FORBIDDEN_DIRS = {'.git', '.tools', '.preview', '.playwright-cli', '__pycache__',
                   'catalog', 'inbox', 'library', 'ready', 'reading', 'recovery'}
@@ -22,7 +22,10 @@ SECRET_PATTERNS = [re.compile(r'gh[pousr]_[A-Za-z0-9]{24,}'),
 
 def validate_member(name, data):
     path = PurePosixPath(name)
-    if (path.is_absolute() or '..' in path.parts or set(path.parts) & FORBIDDEN_DIRS
+    blocked = {part.casefold() for part in path.parts} & FORBIDDEN_DIRS
+    if path.parent == PurePosixPath('kindletool/library') and path.suffix in {'.py', '.js'}:
+        blocked.discard('library')
+    if (path.is_absolute() or '..' in path.parts or blocked
             or path.parts[0] == 'plugins'
             or path.suffix.lower() in FORBIDDEN_SUFFIXES or len(data) > 2 * 1024**2):
         raise ValueError('Runtime or unsupported file in release: ' + name)
@@ -35,6 +38,12 @@ def validate_member(name, data):
 
 def validate(root=ROOT):
     import yaml
+    for entry in ('kindle.py', 'kindletool/paths.py', 'kindletool/comics/workflow.py',
+                  'kindletool/library/reading.py', 'kindletool/device/transfer.py',
+                  'skills/kindle-scribe/scripts/kindle.py', 'scripts/bootstrap.py',
+                  'scripts/accept.py', 'requirements/desktop.txt'):
+        if not (root / entry).is_file():
+            raise ValueError('Plugin entry or dependency is missing: ' + entry)
     portable = json.loads((root / 'plugin.json').read_text(encoding='utf-8'))
     compatibility = json.loads((root / '.codex-plugin/plugin.json').read_text(encoding='utf-8'))
     if portable.get('$schema') != 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json':

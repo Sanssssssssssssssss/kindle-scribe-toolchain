@@ -18,9 +18,9 @@ from calibre.devices.mtp.driver import MTP_DEVICE
 from calibre.devices.mtp.windows.driver import MTP_DEVICE as WindowsMTP
 
 
-CODE_ROOT = Path(__file__).resolve().parent
+CODE_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CODE_ROOT))
-from kindle_paths import ROOT
+from kindletool.paths import ROOT
 BACKUPS = ROOT / 'recovery'
 MANAGED = 'KindleTool'
 PERSONAL = {'.azw3', '.mobi', '.pdf', '.prc', '.txt'}

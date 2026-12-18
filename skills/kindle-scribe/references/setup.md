@@ -1,18 +1,25 @@
-# 安装与版本
+# 安装与排障
 
-支持 Windows、Python 3.13+。USB 和书籍校验使用已安装的 Calibre。原生固定版式 MOBI 编译还需要用户已有的 KindleGen，可在安装时通过 `--kindlegen` 指定；插件不附带这个程序。没有原生编译器时仍可使用查书、PDF 转换、归档和账号功能。
+支持 Windows 和 Python 3.13 或 3.14。使用包含 `kindle.py`、`kindletool/`、`skills/` 的完整仓库或发布包。只有技能目录时需要用户有权访问的完整插件。无需先安装旧漫画项目。
+
+在仓库根目录运行以下 PowerShell 命令。安装会写入当前用户配置。没有配置时可用独立的书库目录。
 
 ```powershell
-git clone https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain.git
-cd kindle-scribe-toolchain
-python scripts/bootstrap.py --data-root 'D:/KindleLibrary' --install-skill
-python skills/kindle-scribe/scripts/kindle.py doctor
+$library = Join-Path $env:USERPROFILE 'KindleLibrary'
+python scripts/bootstrap.py --data-root $library --features desktop
+$cli = (Resolve-Path skills/kindle-scribe/scripts/kindle.py).Path
+python $cli doctor --require desktop
+$homeDir = (python $cli doctor | ConvertFrom-Json).data_root
 ```
 
-已有工具目录可用 `--tools-root` 和 `--reuse-existing` 复用；不同 Git 版本的依赖不会被重置。工具使用 `dependencies.lock.json` 固定的仓库提交和下载摘要，Python 依赖记录在 `requirements/`。软件、模型和运行资料放在数据目录，不提交 Git。
+| 需要的能力 | 安装选项 | 检查 |
+| --- | --- | --- |
+| 页图到 PDF、搜索、下载 | `--features desktop` | `doctor --require desktop`、`doctor --require source` |
+| 原生漫画 | `--features comics,desktop --kindlegen <已有程序路径>`，另装 Calibre | `doctor --require native` |
+| 选择性 2 倍超分 | 在 features 中加 `upscale`、`realcugan` 或 `realesrgan` | `doctor --require waifu2x` 或对应引擎名 |
+| 账号标签 | 在 features 中加 `account`，按实际站点配置 | 首次交互登录由用户完成 |
+| 旧项目接口、KC | 分别选 `legacy`、`kc` | 仅对应流程需要 |
 
-本机配置位于 `%LOCALAPPDATA%/KindleTool/settings.json`。`KINDLETOOL_CONFIG` 可覆盖配置文件，`KINDLETOOL_HOME` 覆盖数据根目录，`KINDLETOOL_TOOLS` 覆盖依赖目录。兼容旧的 `KINDLETOOL_ROOT` 数据目录设置。账号登录在独立的浏览器资料中保存，不出现在发布包。
+`--install-skill` 可选，安装到当前用户技能目录。复用工具时传 `--tools-root` 和 `--reuse-existing`。不要为完成本机任务去注册设备、授权账号或安装旧项目。
 
-插件根目录包含可移植 `plugin.json`、兼容的 `.codex-plugin/plugin.json` 和技能。通过支持的 Codex CLI 可用 `codex plugin marketplace add Sanssssssssssssssss/kindle-scribe-toolchain --ref v2.1.0` 跟踪版本。桌面端重新载入后从对应来源安装。单独 skill 可由 bootstrap 安装，无需 Computer Use。
-
-更新时先查看版本说明，再切换发布标签并运行 bootstrap。数据目录独立于插件缓存，升级不会迁移书库。依赖缺失、源站不可用、USB 未连接和设备界面未验证应分别报告。
+配置默认在 `%LOCALAPPDATA%/KindleTool/settings.json`。可用 `KINDLETOOL_CONFIG` 隔离配置，`KINDLETOOL_HOME` 和 `KINDLETOOL_TOOLS` 分别覆盖数据和依赖目录。跨工作目录使用技能入口的绝对路径。缺少原生编译器时报告缺失项，需要本机阅读可先交付 PDF。

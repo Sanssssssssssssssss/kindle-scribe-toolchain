@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -13,10 +14,16 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 from uuid import uuid4
 
-from kindle_bundles import build, prepare_source, read_json, write_json
-from kindle_catalog import natural_key
-from kindle_paths import CODE_ROOT, ROOT, TOOLS
-from kindle_reading import ebook_name
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from kindletool.comics.bundles import build, prepare_source, read_json, write_json
+from kindletool.library.catalog import natural_key
+from kindletool.paths import CODE_ROOT, ROOT, TOOLS
+from kindletool.library.reading import ebook_name
+from kindletool.comics.upscale import ENGINES
 
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tiff'}
 PACKAGES = {'.epub', '.cbz', '.zip', '.cbr', '.cb7', '.pdf'}
@@ -29,6 +36,8 @@ def digest(path):
 
 def read_profile(job):
     profile = read_json(job / 'workflow.json')
+    if not isinstance(profile, dict):
+        raise ValueError('The job plan must be a JSON object.')
     fields = {key: value for key, value in profile.items() if key != 'source_hash'}
     if (not profile.get('chapters') or profile.get('operation') != 'add' or
             sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest() != profile.get('source_hash')):
@@ -101,8 +110,8 @@ def source_files(source):
                     yield Path(entry.path)
 
 
-def source_chapters(source, *, download_hashes=None):
-    from kindle_source import CHAPTER, GROUP
+def source_chapters(source, *, download_hashes=None, legacy_orders=None):
+    from kindletool.comics.source import CHAPTER, GROUP
     source = source.resolve(strict=True)
     if source.is_file():
         if source.suffix.casefold() not in PACKAGES:
@@ -124,6 +133,12 @@ def source_chapters(source, *, download_hashes=None):
             grouped[path] = [path]
         elif path.suffix.casefold() in IMAGES:
             grouped.setdefault(path.parent, []).append(path)
+    parent_group = source.parent / GROUP
+    if parent_group.is_file():
+        group = read_json(parent_group)
+        if (group.get('state') != 'complete' or source not in downloads
+                or group['chapters'].get(source.name) != downloads[source]['uuid']):
+            raise ValueError('Incomplete or mismatched chapter in the selected source group.')
     for directory, group in groups.items():
         chapters = {d.name: row['uuid'] for d, row in downloads.items() if d.parent == directory}
         if chapters != group['chapters'] or any(d.is_relative_to(directory) and
@@ -132,6 +147,10 @@ def source_chapters(source, *, download_hashes=None):
     if len(groups) > 1:
         raise ValueError('Select one downloaded chapter group at a time to avoid mixing editions.')
     for folder, row in downloads.items():
+        if not row.get('order_sha256'):
+            if legacy_orders is None:
+                raise ValueError('Unverified page order from an earlier download. Use a new destination.')
+            legacy_orders.add(folder)
         files = grouped.get(folder, [])
         if len(files) != row['pages'] or {p.name for p in files} != row['files'].keys():
             raise ValueError('The downloaded page list changed: ' + str(folder))
@@ -155,6 +174,48 @@ def source_chapters(source, *, download_hashes=None):
     return chapters
 
 
+def selected_chapters(source, selection=None, *, download_hashes=None, legacy_orders=None):
+    """An explicit edition may join chosen whole chapters or non-overlapping page ranges."""
+    if selection is None:
+        return source_chapters(source, download_hashes=download_hashes, legacy_orders=legacy_orders)
+    if not source.is_dir() or not isinstance(selection, list) or not selection:
+        raise ValueError('A selection requires a source directory and a nonempty JSON array.')
+    from kindletool.comics.source import GROUP
+    result, seen, labels = [], set(), set()
+    for row in selection:
+        if (not isinstance(row, dict) or set(row) - {'folder', 'label', 'first', 'last'}
+                or not isinstance(row.get('folder'), str) or not isinstance(row.get('label'), str)):
+            raise ValueError('Each selection needs a folder and a label.')
+        label = row['label'].strip()
+        relative = Path(row['folder'])
+        if (not label or ebook_name(label) != label or label.casefold() in labels
+                or relative.anchor or '..' in relative.parts):
+            raise ValueError('Invalid or duplicate selection label or path.')
+        folder = source
+        for part in relative.parts:
+            folder = folder / part
+            if folder.is_symlink() or folder.is_junction():
+                raise ValueError('Do not select linked directories.')
+            group = folder.parent / GROUP
+            if group.is_file() and read_json(group).get('state') != 'complete':
+                raise ValueError('Complete the source group before selecting chapters.')
+        chapters = source_chapters(folder, download_hashes=download_hashes, legacy_orders=legacy_orders)
+        if len(chapters) != 1 or not folder.is_dir():
+            raise ValueError('Select a single chapter directory for each row.')
+        files = chapters[0][1]
+        first, last = row.get('first', 1), row.get('last', len(files))
+        if (type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(files)
+                or any(p.suffix.lower() not in IMAGES for p in files)):
+            raise ValueError('Invalid inclusive image range for ' + label)
+        chosen = files[first-1:last]
+        if seen.intersection(chosen):
+            raise ValueError('Selection repeats an input page: ' + label)
+        seen.update(chosen)
+        labels.add(label.casefold())
+        result.append((label, chosen))
+    return result
+
+
 def plan(args):
     job = args.job.resolve()
     source = args.input.resolve(strict=True)
@@ -166,7 +227,10 @@ def plan(args):
         raise ValueError('Page and size budgets must be positive.')
     chapters = []
     known = {}
-    for index, (label, files) in enumerate(source_chapters(args.input, download_hashes=known), 1):
+    selection = read_json(args.selection) if getattr(args, 'selection', None) else None
+    if getattr(args, 'selection', None) and not isinstance(selection, list):
+        raise ValueError('Expected a JSON array of chapter selections.')
+    for index, (label, files) in enumerate(selected_chapters(source, selection, download_hashes=known), 1):
         entries = []
         for path in files:
             checksum = digest(path)
@@ -178,6 +242,10 @@ def plan(args):
                'authors': args.author, 'profile': args.profile, 'direction': args.direction,
                'crop': args.crop, 'upscale': args.upscale, 'max_pages': args.max_pages,
                'max_bytes': args.max_mib * 1024**2, 'chapters': chapters}
+    if selection is not None:
+        profile['selection'] = selection
+    if getattr(args, 'engine', None):
+        profile.update(upscale=True, engine=args.engine)
     previous = job / 'workflow.json'
     saved = read_profile(job) if previous.exists() else None
     if not saved or 'input' in saved:
@@ -196,17 +264,29 @@ def plan(args):
     print(json.dumps({'state': 'planned', 'chapters': len(chapters), 'job': str(job)}, ensure_ascii=False), flush=True)
 
 
-def check_inputs(profile):
+def check_inputs(profile, *, legacy_readback=False):
+    legacy_orders = set() if legacy_readback else None
+    known = {}
     if 'input' in profile:
         live = [(label, [str(path) for path in files])
-                for label, files in source_chapters(Path(profile['input']))]
+                for label, files in selected_chapters(Path(profile['input']), profile.get('selection'),
+                                                       download_hashes=known, legacy_orders=legacy_orders)]
         expected = [(c['label'], [row['file'] for row in c['files']]) for c in profile['chapters']]
         if live != expected:
             raise ValueError('The chapter list or page order changed. Use a new job directory.')
+    else:
+        # Early plans recorded absolute pages but did not include the source directory.
+        from kindletool.comics.source import CHAPTER, GROUP
+        folders = {Path(r['file']).parent for c in profile['chapters'] for r in c['files']}
+        for folder in folders:
+            if (folder / CHAPTER).exists() or (folder.parent / GROUP).exists():
+                source_chapters(folder, download_hashes=known, legacy_orders=legacy_orders)
     for chapter in profile['chapters']:
         for row in chapter['files']:
-            if digest(row['file']) != row['sha256']:
+            if (known.get(Path(row['file']), row['sha256']) != row['sha256']
+                    or digest(row['file']) != row['sha256']):
                 raise ValueError('A source file changed after the job was planned: ' + row['file'])
+    return bool(legacy_orders)
 
 
 def convert_chapter(job, profile, chapter, render=None):
@@ -260,9 +340,9 @@ def render_chapter(stage, log_path, profile, chapter, render):
         environment['PATH'] = str(TOOLS / '7zip') + os.pathsep + environment.get('PATH', '')
     kcc = kcc_command()
     if profile['upscale']:
-        from kindle_upscale import upscale_pages
+        from kindletool.comics.upscale import upscale_pages
         source = upscale_pages(ROOT, source, stage / 'upscale', kcc, environment, profile['profile'],
-                               staged_images=source.is_dir())
+                               staged_images=source.is_dir(), engine=profile.get('engine', 'waifu2x'))
     output = stage / 'output'
     output.mkdir(exist_ok=True)
     options = ['--profile', profile['profile'], '--format', 'EPUB', '--nokepub', '--tempdir',
@@ -314,7 +394,7 @@ def checked_build(job, profile=None, *, verify_files=False):
 
 
 def build_job(job, workers=2):
-    from kindle_kcc import batch_images
+    from kindletool.comics.kcc import batch_images
     started = perf_counter()
     profile = read_profile(job)
     check_inputs(profile)
@@ -337,6 +417,8 @@ def build_job(job, workers=2):
         identity = {'files': [row['sha256'] for row in chapter['files']], 'label':chapter['label'],
                     'authors':profile['authors'], 'profile':profile['profile'],
                     'direction':profile['direction'], 'crop':profile['crop'], 'upscale':profile['upscale']}
+        if profile.get('engine', 'waifu2x') != 'waifu2x':
+            identity['engine'] = profile['engine']
         row = {'path': f'local/{chapter["number"]:05d}/{chapter["label"]}', 'area': 'local',
                'series': profile['series'], 'local_file': str(package), 'sha256': digest(package),
                'bytes': package.stat().st_size, 'encryption': 0, 'authors': profile['authors'],
@@ -390,9 +472,17 @@ def checked_install(job):
     return installed, complete['device_id']
 
 
+def delivery_books(job):
+    """Require the same source, receipt and native checks before a live operation."""
+    from kindletool.comics.verification import native_books
+    profile = read_profile(job)
+    check_inputs(profile)
+    return native_books(job, profile)
+
+
 def install_job(job):
     from kindle import calibre, reading_device
-    books = checked_build(job)
+    books = delivery_books(job)
     before = reading_device('inventory', '--limit', '0')
     expected = job / 'device-before.json'
     if expected.exists() and read_json(expected)['device_id'] != before['device_id']:
@@ -415,11 +505,9 @@ def install_job(job):
             required += book['bytes']
         elif present[target] != book['bytes']:
             raise ValueError('A different file occupies the destination: ' + target)
-        if 'cover_sha256' in book and digest(book['cover']) != book['cover_sha256']:
-            raise ValueError('The prepared cover no longer matches the verified book.')
     if required and before['free_bytes'] < required + 100_000_000:
         raise ValueError('Insufficient Kindle space for all remaining volumes and the free space reserve.')
-    subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_bundle_device.py'),
+    subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/transfer.py'),
                     '--', 'install', str(job)], check=True)
     after = reading_device('inventory', '--limit', '0')
     installed = read_json(job / 'device-results.json')
@@ -434,7 +522,7 @@ def link_reading_request(job, installed, device_id):
     """Complete an unnumbered series request after its bundle files pass USB checks."""
     from datetime import datetime, timezone
     import msvcrt
-    from kindle_reading import save_json, title_key
+    from kindletool.library.reading import save_json, title_key, track_device_paths
     state = ROOT / 'reading' / 'state.json'
     if not state.exists():
         return
@@ -447,14 +535,16 @@ def link_reading_request(job, installed, device_id):
             write_json(job / 'queue-link.json', {'state': 'pending_queue_lock'})
             return
         queue = read_json(state)
+        paths = [row['kindle_path'] for row in installed]
+        track_device_paths(queue, device_id, paths)
         linked = []
         for request in queue.get('want', []):
             if (request.get('number') is None and title_key(request['title']) == title_key(profile['series'])
-                    and request['status'] != 'finished'):
+                    and request['status'] != 'finished' and request.get('delivery') != 'local_only'):
                 request.update(status='sent', sent_at=datetime.now(timezone.utc).isoformat(),
-                    device_id=device_id, device_paths=[row['kindle_path'] for row in installed], bundle_job=str(job))
+                    device_id=device_id, device_paths=paths, bundle_job=str(job))
                 linked.append(request['id'])
-        if linked:
+        if linked or paths:
             save_json(state, queue)
         write_json(job / 'queue-link.json', {'state': 'linked', 'requests': linked})
 
@@ -466,6 +556,7 @@ def plan_options(create, required):
     create.add_argument('--direction', choices=('ltr', 'rtl'), default='ltr')
     create.add_argument('--crop', type=int, choices=(0, 1, 2), default=0)
     create.add_argument('--upscale', action='store_true')
+    create.add_argument('--engine', choices=ENGINES, help='Enable selective 2x enhancement with this model')
     create.add_argument('--max-pages', type=int, default=900)
     create.add_argument('--max-mib', type=int, default=350)
 
@@ -474,19 +565,26 @@ def main(arguments=None):
     import msvcrt
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
-    create = actions.add_parser('plan', help='Plan local comic files without altering the device')
-    create.add_argument('--input', type=Path, required=True)
-    plan_options(create, True)
-    fetch = actions.add_parser('fetch', help='Download a selected series and build verified native volumes')
+    for name in ('plan', 'prepare'):
+        create = actions.add_parser(name, help='Plan local files' if name == 'plan' else 'Prepare a local edition')
+        create.add_argument('--input', type=Path, required=True)
+        create.add_argument('--selection', type=Path, help='Ordered JSON list of folders and inclusive page ranges')
+        plan_options(create, True)
+        if name == 'prepare':
+            create.add_argument('--format', choices=('pdf', 'native'), default='pdf')
+    verify = actions.add_parser('verify', help='Check existing artifacts and receipts without live access')
+    verify.add_argument('--target', choices=('pdf', 'native', 'usb', 'tags'), required=True)
+    fetch = actions.add_parser('fetch', help='Download a selected series and prepare native volumes or PDFs')
     fetch.add_argument('comic', help='Exact source identifier from manga search')
     fetch.add_argument('--group', default='default')
     fetch.add_argument('--limit', type=int, help='Select only the first N whole chapters from the group')
     fetch.add_argument('--image-workers', type=int, default=8)
+    fetch.add_argument('--format', choices=('pdf', 'native'), default='native')
     plan_options(fetch, False)
-    for action in ('build', 'install', 'tags', 'run', 'status', 'link-reading'):
+    for action in ('build', 'pdf', 'install', 'tags', 'run', 'status', 'link-reading'):
         actions.add_parser(action)
     for action, command in actions.choices.items():
-        if action in ('build', 'run', 'fetch'):
+        if action in ('build', 'run', 'fetch', 'prepare', 'pdf'):
             command.add_argument('--workers', type=int, default=2)
         if action in ('run', 'fetch'):
             command.add_argument('--install', action='store_true')
@@ -503,10 +601,12 @@ def main(arguments=None):
     if (getattr(args, 'tags', False) and not args.install
             and not (job / 'install-complete.json').is_file()):
         parser.error('Use --install --tags together for a new job.')
-    if args.action == 'status':
+    if getattr(args, 'format', None) == 'pdf' and (getattr(args, 'install', False) or getattr(args, 'tags', False)):
+        parser.error('PDF preparation is local only.')
+    if args.action in ('status', 'verify'):
         return execute(args, job)
-    if args.action in ('plan', 'fetch'):
-        if args.action == 'plan' and job.is_relative_to(args.input.resolve(strict=True)):
+    if args.action in ('plan', 'prepare', 'fetch'):
+        if args.action != 'fetch' and job.is_relative_to(args.input.resolve(strict=True)):
             parser.error('Keep the job outside the input directory.')
         job.mkdir(parents=True, exist_ok=True)
     with (job / '.pipeline.lock').open('a+b') as lock:
@@ -519,34 +619,61 @@ def main(arguments=None):
 
 
 def execute(args, job):
+    if args.action == 'verify':
+        from kindletool.comics.verification import verify
+        try:
+            result = verify(job, args.target)
+        except (ValueError, OSError, KeyError, TypeError, IndexError, AttributeError, RuntimeError,
+                struct.error, OverflowError) as exc:
+            print(json.dumps({'schema_version': 1, 'state': 'failed', 'target': args.target,
+                              'error': str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
     if args.action == 'fetch':
-        from kindle_source import fetch_series
+        from kindletool.comics.source import fetch_series
         if fetch_series(args):
             plan(args)
-    if args.action == 'plan':
+    if args.action in ('plan', 'prepare'):
         plan(args)
-    elif args.action in ('build', 'run', 'fetch'):
+        if args.action == 'plan':
+            return 0
+    if args.action == 'pdf' or getattr(args, 'format', None) == 'pdf':
+        from kindletool.comics.desktop import build_pdf
+        books = build_pdf(job, args.workers)
+        print(json.dumps({'state': 'ready_local', 'format': 'pdf', 'files': [b['file'] for b in books]},
+                         ensure_ascii=False))
+        return 0
+    if args.action in ('build', 'run', 'fetch', 'prepare'):
         build_job(job, args.workers)
-        if args.action != 'build' and args.install:
+        if getattr(args, 'install', False):
             install_job(job)
-        if args.action != 'build' and args.tags:
-            from kindle_bundle_account import apply_tags
+        if getattr(args, 'tags', False):
+            if not args.install:
+                delivery_books(job)
+            checked_install(job)
+            from kindletool.library.bundle_account import apply_tags
             apply_tags(job, False)
     elif args.action == 'install':
         install_job(job)
     elif args.action == 'tags':
-        from kindle_bundle_account import apply_tags
+        delivery_books(job)
+        checked_install(job)
+        from kindletool.library.bundle_account import apply_tags
         apply_tags(job, False)
     elif args.action == 'link-reading':
         link_reading_request(job, *checked_install(job))
     else:
-        for name in ('fetch.json', 'workflow.json', 'build-progress.json', 'build-complete.json',
+        for name in ('fetch.json', 'workflow.json', 'desktop.json', 'build-progress.json', 'build-complete.json',
                      'build-metrics.json', 'install-complete.json', 'device-audit.json',
                      'queue-link.json', 'tags-complete.json'):
             if (job / name).exists():
                 value = read_json(job / name)
                 if name == 'workflow.json':
                     value = {key: value[key] for key in ('series', 'direction', 'source_hash')}
+                elif name == 'desktop.json':
+                    value = {'books': len(value['books']), 'pages': sum(b['pages'] for b in value['books']),
+                             'state': 'ready_local', 'source_hash': value['source_hash']}
                 print(json.dumps({name: value}, ensure_ascii=False))
     return 0
 

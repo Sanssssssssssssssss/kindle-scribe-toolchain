@@ -11,9 +11,14 @@ import struct
 import subprocess
 from uuid import uuid4
 
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from kindle import calibre
-from kindle_bundles import ROOT, read_json, write_json
-from kindle_paths import CODE_ROOT
+from kindletool.comics.bundles import ROOT, read_json, write_json
+from kindletool.paths import CODE_ROOT
 
 
 def digest(path):
@@ -139,7 +144,7 @@ def prepare(job, library_job, direction):
         print(json.dumps({'reused_prepared_direction_updates': len(existing['books'])}), flush=True)
         return
     snapshot = read_json(library_job / 'device-after.json')
-    from kindle_bundle_account import local_books
+    from kindletool.library.bundle_account import local_books
     rows = local_books(library_job)
     output = []
     result_file = job / 'direction-plan.json'
@@ -266,7 +271,7 @@ def main():
             parser.error('--library-job is required for prepare')
         prepare(job, args.library_job.resolve(strict=True), args.direction)
     elif args.action == 'install':
-        subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_direction_device.py'),
+        subprocess.run([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/direction.py'),
                         '--', str(job)], check=True, env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
     else:
         for name in ('direction-prepared.json', 'direction-progress.json', 'direction-complete.json'):

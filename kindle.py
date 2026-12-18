@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-from kindle_paths import CODE_ROOT, ROOT, TOOLS, VERSION
+from kindletool.paths import CODE_ROOT, ROOT, TOOLS, VERSION
 LIBRARY = ROOT / 'library'
 READY = ROOT / 'ready'
 PRIVATE_NETWORKS = tuple(IPv4Network(network) for network in (
@@ -30,7 +30,7 @@ def calibre(tool):
 
 
 def device_command(*args):
-    return [calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_device.py'), '--', *args]
+    return [calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/mtp.py'), '--', *args]
 
 
 def reading_device(*args):
@@ -113,7 +113,7 @@ def convert_file(args, destination=None, metadata=None, quiet=False):
             command.extend(book_metadata_args(metadata, index_flag='--series-index'))
         else:
             if getattr(args, 'upscale', False):
-                from kindle_upscale import upscale_pages
+                from kindletool.comics.upscale import upscale_pages
 
                 source = upscale_pages(ROOT, source, Path(staging), kcc, env, args.profile)
             command.extend(('--output', staging, '--filename', destination.stem, str(source)))
@@ -157,15 +157,16 @@ def prepare_reading_file(source, destination, item):
 
 
 def main():
-    from kindle_manga import add_manga_commands, run_manga
-    from kindle_reading import add_commands, run_reading
-    from kindle_tags import add_tag_commands, run_tags
+    from kindletool.comics.commands import add_manga_commands, run_manga
+    from kindletool.library.reading import add_commands, run_reading
+    from kindletool.library.tags import add_tag_commands, run_tags
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=VERSION)
     sub = parser.add_subparsers(dest='command', required=True)
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
+    doctor.add_argument('--require', choices=('desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
     library = sub.add_parser('library', help='执行 calibredb，作用于项目书库')
     library.add_argument('arguments', nargs=argparse.REMAINDER)
     device = sub.add_parser('device', help='通过 USB 读取容量、传书、备份和移除')
@@ -193,8 +194,8 @@ def main():
 
     try:
         if args.command == 'doctor':
-            from kindle_doctor import report
-            return report(args.strict)
+            from kindletool.doctor import report
+            return report(args.strict, args.require)
         if args.command == 'library':
             if not args.arguments:
                 library.error('请提供 calibredb 子命令，如 list、add 或 set_metadata。')
@@ -206,11 +207,11 @@ def main():
             return subprocess.call(device_command(*args.arguments),
                                    env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         if args.command == 'kc':
-            return subprocess.call([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindle_kc.py'), '--',
+            return subprocess.call([calibre('calibre-debug'), '-e', str(CODE_ROOT / 'kindletool/device/kc.py'), '--',
                                     *(args.arguments or ('--help',))],
                                    env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         if args.command == 'catalog':
-            from kindle_catalog import write_catalog
+            from kindletool.library.catalog import write_catalog
 
             snapshot = (args.snapshot.read_text(encoding='utf-8-sig') if args.snapshot else
                         subprocess.check_output(device_command('inventory', '--limit', '0'),

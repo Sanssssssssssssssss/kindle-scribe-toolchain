@@ -9,13 +9,17 @@ from pathlib import Path
 import sys
 from time import sleep
 
-from kindle_amazon import session
-from kindle_bundles import ROOT, read_json, write_json
-from kindle_bundles import selected_sources
-from kindle_reading import title_key
-from kindle_tags import create_account_collection
-from kindle_registry import load as load_registry, merge as merge_registry
-from kindle_paths import SITE
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from kindletool.library.amazon import session
+from kindletool.comics.bundles import ROOT, read_json, write_json
+from kindletool.comics.bundles import selected_sources
+from kindletool.library.reading import title_key
+from kindletool.library.tags import create_account_collection
+from kindletool.library.registry import load as load_registry, merge as merge_registry
+from kindletool.paths import SITE
 
 
 def await_install(job, watch):
@@ -33,7 +37,7 @@ def await_install(job, watch):
     if installed['source_files'] != expected_sources or installed['books'] != expected_books:
         raise ValueError('The finished installation differs from the task manifest.')
     if workflow.get('operation') == 'add':
-        from kindle_workflow import checked_install
+        from kindletool.comics.workflow import checked_install
         checked_install(job)
 
 

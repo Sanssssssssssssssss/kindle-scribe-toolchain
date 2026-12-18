@@ -10,8 +10,26 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from kindle_source import download, download_image, load_backend
-from kindle_workflow import main, source_chapters
+from kindletool.comics import bundles
+from kindletool.comics.source import CHAPTER, GROUP, download, download_image, load_backend, ordered_pages
+from kindletool.comics.workflow import check_inputs, main, read_profile, source_chapters
+
+
+class OrderingTest(unittest.TestCase):
+    def test_source_order_is_not_filename_order_and_signatures_can_rotate(self):
+        chapter = {'uuid': 'c', 'size': 3}
+        def result(words, urls, key):
+            contents = [{'url': f'https://example.org/{page}?token={key}'} for page in urls]
+            return ordered_pages({'chapter': {**chapter, 'words': words, 'contents': contents}}, chapter)
+        data, fingerprint = result([2, 0, 1], 'cab', 1)
+        self.assertEqual([p['url'].split('?')[0][-1] for p in data['chapter']['contents']], list('abc'))
+        self.assertEqual(result([1, 2, 0], 'bca', 2)[1], fingerprint)
+        self.assertNotEqual(result([1, 0, 2], 'bca', 2)[1], fingerprint)
+        for bad in ([1, 2, 3], [0, 0, 1], [1], [False, 1, 2], None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'permutation'):
+                result(bad, 'abc', 1)
+        with self.assertRaisesRegex(ValueError, 'length'):
+            result([0, 1], 'ab', 1)
 
 
 class SourceTest(unittest.TestCase):
@@ -93,8 +111,8 @@ class SourceTest(unittest.TestCase):
         self.backend.get_chapter.side_effect = [self.details[0], OSError('offline'), self.details[1]]
         job = self.root / 'job'
         command = ['fetch', 'comic', '--job', str(job)]
-        with patch('kindle_source.load_backend', return_value=self.backend), \
-                patch('kindle_workflow.build_job') as build, patch('builtins.print'):
+        with patch('kindletool.comics.source.load_backend', return_value=self.backend), \
+                patch('kindletool.comics.workflow.build_job') as build, patch('builtins.print'):
             with self.assertRaisesRegex(OSError, 'offline'):
                 main(command)
             build.assert_not_called()
@@ -142,6 +160,86 @@ class SourceTest(unittest.TestCase):
         self.backend.get_group_chapters.return_value.pop()
         with self.assertRaisesRegex(ValueError, 'incomplete chapter list'):
             download(self.backend, args)
+
+    def test_resume_refuses_changed_page_identity_before_writing(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        first = self.details[0]['chapter']
+        first['contents'][1]['url'] += '-second'
+        first['words'] = [1, 0]
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+            args.max_images = None
+            first['words'] = [0, 1]
+            self.backend.get_chapter.side_effect = self.details
+            calls = self.handler.calls
+            with self.assertRaisesRegex(ValueError, 'identity changed'):
+                download(self.backend, args)
+        self.assertEqual(self.handler.calls, calls)
+        self.assertEqual(len(list(path.rglob('*.jpg'))), 2)
+
+    def test_legacy_order_requires_new_destination_without_invalidating_receipts(self):
+        args = self.prepare_group()
+        job = self.root / 'job'
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+            main(['plan', '--input', str(path), '--title', 'Fixture', '--author', 'Tester', '--job', str(job)])
+        receipt = next(path.rglob(CHAPTER))
+        data = json.loads(receipt.read_text('utf-8'))
+        del data['order_sha256']
+        receipt.write_text(json.dumps(data), 'utf-8')
+        previous = (path / GROUP).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'earlier download'):
+            download(self.backend, args)
+        self.assertEqual((path / GROUP).read_bytes(), previous)
+        with patch('kindle.reading_device') as device, patch('kindletool.library.bundle_account.apply_tags') as tags, \
+                patch('kindletool.comics.workflow.kcc_command') as kcc:
+            for action in ('pdf', 'build', 'run', 'install', 'tags'):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, 'Unverified page order'):
+                    main([action, '--job', str(job)])
+            with patch('subprocess.run') as spawn:
+                for action in ('build', 'install', 'tags', 'publish-tags'):
+                    with patch('sys.argv', ['organize', action, '--job', str(job)]), \
+                            self.assertRaisesRegex(ValueError, 'Unverified page order'):
+                        bundles.main()
+                spawn.assert_not_called()
+            device.assert_not_called()
+            tags.assert_not_called()
+            kcc.assert_not_called()
+        self.assertTrue(check_inputs(read_profile(job), legacy_readback=True))
+
+    def test_query_page_numbers_are_part_of_the_download_identity(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        first = self.details[0]['chapter']
+        for i, page in enumerate(first['contents']):
+            page['url'] += f'?page={i}&token=temporary'
+        with patch('builtins.print'):
+            path = download(self.backend, args)
+            before = self.handler.calls
+            first['words'] = [1, 0]
+            self.backend.get_chapter.side_effect = self.details
+            args.max_images = None
+            with self.assertRaisesRegex(ValueError, 'identity changed'):
+                download(self.backend, args)
+        self.assertEqual(self.handler.calls, before)
+        self.assertNotIn('temporary', next(path.rglob(CHAPTER)).read_text('utf-8'))
+
+    def test_valid_replacement_after_interrupted_chapter_is_not_trusted(self):
+        args = self.prepare_group()
+        args.max_images = 1
+        with patch('builtins.print'):
+            folder = download(self.backend, args)
+            swapped = next(folder.rglob('*.jpg'))
+            Image.new('RGB', (64, 96), 'red').save(swapped)
+            replacement = swapped.read_bytes()
+            args.max_images = None
+            self.backend.get_chapter.side_effect = self.details
+            with self.assertRaisesRegex(ValueError, 'source page changed'):
+                download(self.backend, args)
+        self.assertEqual(swapped.read_bytes(), replacement)
+        with self.assertRaisesRegex(ValueError, 'Incomplete'):
+            source_chapters(folder)
 
 
 if __name__ == '__main__':
