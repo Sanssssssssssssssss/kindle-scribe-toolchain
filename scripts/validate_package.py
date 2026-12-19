@@ -1,6 +1,7 @@
 """Validate plugin identity, skills, dependency pins, and release file boundaries."""
 
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -19,6 +20,10 @@ SECRET_PATTERNS = [re.compile(r'gh[pousr]_[A-Za-z0-9]{24,}'),
                    re.compile(r'github_pat_[A-Za-z0-9_]{40,}'),
                    re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----')]
 
+# Only the reviewed README illustration may bypass the text and credential checks.
+README_ART = 'docs/assets/scribe.webp'
+README_ART_SHA256 = '78935de8c7be5be7c405a7a557c4a63e56098c24cf77843365b403c925d86cb4'
+
 
 def validate_member(name, data):
     path = PurePosixPath(name)
@@ -29,6 +34,10 @@ def validate_member(name, data):
             or path.parts[0] == 'plugins'
             or path.suffix.lower() in FORBIDDEN_SUFFIXES or len(data) > 2 * 1024**2):
         raise ValueError('Runtime or unsupported file in release: ' + name)
+    if name == README_ART:
+        if sha256(data).hexdigest() != README_ART_SHA256:
+            raise ValueError('Review the new README artwork and update its pinned SHA-256.')
+        return
     text = data.decode('utf-8-sig')
     if any(pattern.search(text) for pattern in SECRET_PATTERNS):
         raise ValueError('Potential credential material in release: ' + name)
