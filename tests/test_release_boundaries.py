@@ -1,10 +1,19 @@
 """Portable marketplace metadata is allowed; runtime files and credentials are not."""
 
 import unittest
-from scripts.validate_package import validate_member
+from scripts.validate_package import README_ART, ROOT, validate_member
 
 
 class ReleaseBoundaryTest(unittest.TestCase):
+    def test_only_reviewed_artwork_can_ship_as_binary(self):
+        illustration = (ROOT / README_ART).read_bytes()
+        validate_member(README_ART, illustration)
+        for name, data in ((README_ART, illustration + b'private metadata'),
+                           (README_ART, b'replaced with a text file'),
+                           ('docs/assets/other.webp', illustration)):
+            with self.subTest(name=name, size=len(data)), self.assertRaises(ValueError):
+                validate_member(name, data)
+
     def test_plugin_metadata_and_skill_resources_are_releasable(self):
         for name in ('.agents/plugins/marketplace.json', '.codex-plugin/plugin.json',
                      'skills/kindle-scribe/references/library.md', 'vendor/copymanga/LICENSE'):
