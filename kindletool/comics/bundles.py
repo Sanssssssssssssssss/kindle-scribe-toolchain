@@ -343,7 +343,8 @@ def build(job, watch, workers=2, *, workflow_sources=None):
                 plan = futures[future]
                 try:
                     completed[plan['id']] = future.result()
-                    print(json.dumps({'built': len(completed), 'series': plan['series'], 'number': plan['number']},
+                    print(json.dumps({'built': len(completed), 'planned': len(candidates),
+                                      'series': plan['series'], 'number': plan['number']},
                                      ensure_ascii=False), flush=True)
                 except Exception as error:
                     errors[plan['id']] = {'series': plan['series'], 'error': str(error)}

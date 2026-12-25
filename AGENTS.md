@@ -5,7 +5,7 @@
 ## 阅读与归档
 
 - 想看时先查库存。仅本机或暂缓投递时用 `reading find --local-only` 和 `reading want --local-only`，已提供源图可直接准备。明确要求发送后才解除投递限制。
-- 本机页图用 `manga pipeline prepare --format pdf`。交付前用 `manga pipeline verify --target pdf|native|usb|tags --job <目录>`，按实际任务选一个目标。具体规则见 `skills/kindle-scribe/references/rules.md`。
+- 本机页图优先用 `task run`，默认只做 PDF，任务内部逐目标验收。续做、进度和错误处理见 `skills/kindle-scribe/references/tasks.md`。沿用旧版 `manga pipeline prepare` 时，交付前执行相应的 `manga pipeline verify --target pdf|native|usb|tags --job <目录>`。
 - 漫画的原生分册使用 `manga pipeline plan/build/install/tags`，按章节边界、页数和资源预算分册。默认原页序、LTR、无裁边，作者和封面必须保留。
 - 看完时先唯一定位完整文件；只有明确看完整套才用 `--series`。先归档书籍和可读出的 `.sdr`，回读校验后再移除。
 - `tags local sync --apply` 只清理阅读队列已确认移除、归档完整的本地成员；保持其他本地及账号成员，未知成员保留待处理。

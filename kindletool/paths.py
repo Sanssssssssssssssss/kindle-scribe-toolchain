@@ -26,5 +26,5 @@ def location(environment, key, fallback):
 ROOT = Path(os.environ.get('KINDLETOOL_HOME') or os.environ.get('KINDLETOOL_ROOT')
             or settings().get('data_root') or CODE_ROOT).expanduser().resolve()
 TOOLS = location('KINDLETOOL_TOOLS', 'tools_root', ROOT / '.tools')
-VERSION = '2.2.1'
+VERSION = '3.0.0'
 SITE = os.environ.get('KINDLETOOL_SITE') or settings().get('amazon_site', 'uk')

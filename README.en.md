@@ -43,12 +43,11 @@ In your library’s `inbox/Starport`, make one folder per chapter and name image
 ```powershell
 $pages = Join-Path $cfg.data_root 'inbox/Starport'
 $job = Join-Path $cfg.data_root 'reading/jobs/starport-v1'
-python $cli manga pipeline prepare --input $pages --job $job `
-  --title 'Starport' --author 'Lin Zhou' --format pdf
-python $cli manga pipeline verify --target pdf --job $job
+python $cli task run --input $pages --job $job `
+  --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
 ```
 
-The verification report lists each volume’s path and page count. Pages keep their original order and margins. Run the same commands to resume.
+Open `progress.html` in the job folder to follow the conversion and open verified volumes. Resume with `python $cli task resume --job $job`. Agents can read one JSON result on stdout and request progress events on stderr with `--progress events`.
 
 </details>
 

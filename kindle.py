@@ -157,6 +157,10 @@ def prepare_reading_file(source, destination, item):
 
 
 def main():
+    if sys.argv[1:2] == ['task']:
+        from kindletool.tasks.cli import main as run_task
+        return run_task(sys.argv[2:])
+
     from kindletool.comics.commands import add_manga_commands, run_manga
     from kindletool.library.reading import add_commands, run_reading
     from kindletool.library.tags import add_tag_commands, run_tags
@@ -164,6 +168,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=VERSION)
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('task', help='本机制作、换书、进度和续做，详见 task --help')
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
     doctor.add_argument('--require', choices=('desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))

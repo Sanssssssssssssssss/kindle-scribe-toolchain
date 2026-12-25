@@ -484,6 +484,10 @@ def install_job(job):
     from kindle import calibre, reading_device
     books = delivery_books(job)
     before = reading_device('inventory', '--limit', '0')
+    if os.environ.get('KINDLETOOL_EXPECT_DEVICE', before['device_id']) != before['device_id']:
+        raise ValueError('This job is already bound to a different device.')
+    if os.environ.get('KINDLETOOL_EXPECT_DEVICE') and (job / 'build-results-before-repack.json').exists():
+        raise ValueError('An earlier repack would change the approved removal scope.')
     expected = job / 'device-before.json'
     if expected.exists() and read_json(expected)['device_id'] != before['device_id']:
         raise ValueError('This job is already bound to a different device.')
@@ -524,8 +528,7 @@ def link_reading_request(job, installed, device_id):
     import msvcrt
     from kindletool.library.reading import save_json, title_key, track_device_paths
     state = ROOT / 'reading' / 'state.json'
-    if not state.exists():
-        return
+    state.parent.mkdir(parents=True, exist_ok=True)
     profile = read_json(job / 'workflow.json')
     with (state.parent / '.lock').open('a+b') as lock:
         lock.seek(0)
@@ -534,7 +537,7 @@ def link_reading_request(job, installed, device_id):
         except OSError:
             write_json(job / 'queue-link.json', {'state': 'pending_queue_lock'})
             return
-        queue = read_json(state)
+        queue = read_json(state) if state.exists() else {'want': [], 'finished': []}
         paths = [row['kindle_path'] for row in installed]
         track_device_paths(queue, device_id, paths)
         linked = []
@@ -546,7 +549,8 @@ def link_reading_request(job, installed, device_id):
                 linked.append(request['id'])
         if linked or paths:
             save_json(state, queue)
-        write_json(job / 'queue-link.json', {'state': 'linked', 'requests': linked})
+        write_json(job / 'queue-link.json', {'state': 'linked' if linked else 'paths_tracked',
+                                            'requests': linked, 'tracked_paths': len(paths)})
 
 
 def plan_options(create, required):
@@ -664,8 +668,9 @@ def execute(args, job):
     elif args.action == 'link-reading':
         link_reading_request(job, *checked_install(job))
     else:
-        for name in ('fetch.json', 'workflow.json', 'desktop.json', 'build-progress.json', 'build-complete.json',
-                     'build-metrics.json', 'install-complete.json', 'device-audit.json',
+        for name in ('fetch.json', 'workflow.json', 'pdf-progress.json', 'desktop.json',
+                     'build-progress.json', 'build-complete.json', 'build-metrics.json',
+                     'device-progress.json', 'install-complete.json', 'device-audit.json',
                      'queue-link.json', 'tags-complete.json'):
             if (job / name).exists():
                 value = read_json(job / name)

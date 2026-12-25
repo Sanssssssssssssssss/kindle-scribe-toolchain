@@ -43,12 +43,11 @@ $demo = Join-Path $env:TEMP ([guid]::NewGuid())
 ```powershell
 $pages = Join-Path $cfg.data_root 'inbox/Starport'
 $job = Join-Path $cfg.data_root 'reading/jobs/starport-v1'
-python $cli manga pipeline prepare --input $pages --job $job `
-  --title 'Starport' --author 'Lin Zhou' --format pdf
-python $cli manga pipeline verify --target pdf --job $job
+python $cli task run --input $pages --job $job `
+  --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
 ```
 
-验收结果列出每册路径和页数。默认保留原页序和完整画面。中断后可用同一命令续做。
+打开任务目录里的 `progress.html` 看进度、分册和验收记录。中断后用 `python $cli task resume --job $job`。更多选项见[任务与错误处理](./skills/kindle-scribe/references/tasks.md)。
 
 </details>
 

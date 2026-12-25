@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kindle-scribe",
-  "version": "2.2.1",
+  "version": "3.0.0",
   "description": "通过 CLI 查找漫画，按章制作本机 PDF 或 Scribe 分册，支持超分、验收、传书、标签与阅读归档。"
 }

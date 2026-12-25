@@ -80,21 +80,37 @@ def run(work, native, suite):
     before = sources(work)
     cwd = work / 'other directory'
     cwd.mkdir()
+    calls = []
 
-    def invoke(*args, fail=False):
+    def invoke(*args, fail=False, events=None):
+        calls.append(args[:2])
         proc = subprocess.run([sys.executable, str(CLI), *args], env=env, cwd=cwd, capture_output=True,
                               encoding='utf-8', errors='replace', timeout=90)
         require((proc.returncode != 0) == fail, f'CLI returned {proc.returncode}: {proc.stderr[-800:]} {proc.stdout[-400:]}')
+        if events is not None:
+            events.extend(json.loads(line) for line in proc.stderr.splitlines())
         return proc.stdout
 
     doctor = json.loads(invoke('doctor', '--require', 'desktop'))
     require(Path(doctor['data_root']) == work / 'data' and Path(doctor['code_root']) == ROOT, 'Isolation failed')
     pipeline = ('manga', 'pipeline')
-    job = ('--job', str(work / 'job'))
+    task = ('--job', str(work / 'job'))
+    job = ('--job', str(work / 'job' / 'pipeline'))
+    events = []
+    outcome = json.loads(invoke('task', 'run', '--input', str(work / 'pages'), '--title', '星港',
+                                '--author', '林舟', '--no-upscale', '--max-pages', '6',
+                                '--progress', 'events', '--json', *task, events=events))
+    require(outcome['state'] == 'completed' and outcome['engine'] is None
+            and not outcome['scope']['install'] and Path(outcome['report']).is_file(),
+            'Unexpected local task outcome')
+    completed = [e['done'] for e in events if e['stage'] == 'pdf' and e['done']]
+    require(sorted(set(completed)) == [1, 2, 3] and completed == sorted(completed)
+            and events[-1]['state'] == 'completed', 'Incomplete or nonmonotonic progress')
+    location = json.loads(invoke('task', 'locate', '--chapter', '第10话', *task))['locations']['pdf']
+    require((location['volume'], location['page']) == (2, 1), 'Wrong continuation point')
+    initial = grade(work)
     make = (*pipeline, 'prepare', '--input', str(work / 'pages'), '--title', '星港', '--author', '林舟',
             '--format', 'pdf', '--max-pages', '6', *job)
-    invoke(*make)
-    initial = grade(work)
     invoke(*make)
     require(grade(work) == initial and before == sources(work), 'Replay changed the inputs or output bytes')
 
@@ -112,9 +128,15 @@ def run(work, native, suite):
     try:
         path.write_bytes(original[:512])
         verify('pdf', 'failed')
+        failure = json.loads(invoke('task', 'resume', *task, fail=True))
+        require(failure['error']['code'] == 'VERIFY_FAILED' and failure['state'] == 'blocked',
+                'Corrupted output reported as complete')
     finally:
         path.write_bytes(original)
-    plan = work / 'job' / 'workflow.json'
+    recovered = json.loads(invoke('task', 'resume', *task))
+    require(recovered['state'] == 'completed' and grade(work) == initial,
+            'Task recovery did not revalidate the restored files')
+    plan = work / 'job' / 'pipeline' / 'workflow.json'
     saved = plan.read_bytes()
     try:
         plan.write_text('[]', encoding='utf-8')
@@ -123,6 +145,8 @@ def run(work, native, suite):
         plan.write_bytes(saved)
     result = {**initial, 'unchanged_on_replay': True, 'truncated_pdf_rejected': True, 'missing_usb_rejected': True}
     result['invalid_plan_rejected'] = True
+    result['task'] = dict(checked_progress=completed, continuation=[2, 1], damaged_output_blocked=True,
+                          recovery_checked=True, harness_status_calls=calls.count(('task', 'status')))
     if suite:
         for name, args in (('unit', ['-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py']),
                            ('plugin', ['scripts/validate_package.py'])):
