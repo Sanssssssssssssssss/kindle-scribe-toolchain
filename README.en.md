@@ -58,6 +58,7 @@ Add `--install-skill` to the setup command, then invoke `$kindle-scribe` in your
 | Try asking | What happens |
 | --- | --- |
 | “Find Starport and make PDFs for my PC.” | Checks the library, adds missing titles to your reading list and splits available pages at chapter boundaries. |
+| “Which series have updates?” | Run `python $cli updates check` or double-click `scripts/check_updates.cmd` to compare local books with catalog entries on demand. |
 | “Send it to my Scribe and tag the series.” | Builds native volumes, verifies each USB transfer and checks account tags. |
 | “I finished volume one. Archive it.” | Identifies the volume, verifies a backup with available reading data and removes the device copy. |
 

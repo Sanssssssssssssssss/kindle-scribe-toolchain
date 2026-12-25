@@ -58,6 +58,7 @@ python $cli task run --input $pages --job $job `
 | 你可以这样说 | 工具会做什么 |
 | --- | --- |
 | “我想看《星港》，先做成 PDF 放电脑。” | 先查书库，缺书时登记想读，素材齐了就按章节分册。 |
+| “查一下哪些漫画更新了。” | [按需查更新](./skills/kindle-scribe/references/updates.md)，列出本机可补的卷话。也可双击 `scripts/check_updates.cmd`。 |
 | “传到 Scribe，按系列打标签。” | 制作原生分册，USB 写入后逐册回读，再核对账号标签。 |
 | “第一册看完了，帮我收起来。” | 确认书目，备份书和可读取的阅读资料，校验后移除设备副本。 |
 

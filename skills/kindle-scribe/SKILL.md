@@ -1,6 +1,6 @@
 ---
 name: kindle-scribe
-description: 用 Windows CLI 查找漫画和本机书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
+description: 用 Windows CLI 查漫画更新、找书或管理本机书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
 ---
 
 # Kindle Scribe
@@ -12,6 +12,7 @@ description: 用 Windows CLI 查找漫画和本机书库，把有权使用的页
 | 用户的目的 | 执行范围 | 完成依据 |
 | --- | --- | --- |
 | 问库存、找资源 | 查本机和缓存，缺书时查明作品、作者、语言和版本。只查找时止于候选 | 列出匹配与缺口 |
+| 查更新、追更 | 运行一次 [`updates check`](references/updates.md)，指定书名可加 `--title`。只看上次全库结果用 `updates last` | 列出可补卷话、上次查询后新发现的内容和未能核对的套数，附报告链接 |
 | 想看、只在本机做好 | 已给页图直接准备。没给文件时先查 `reading find "书名" --local-only`，缺源可用 `reading want "书名" --local-only` 登记 | [漫画流程](references/manga.md) 的本机验收 |
 | 传到设备、打标签 | 在明确要求的范围内分别执行安装和分类。一次只运行一个 MTP 命令 | USB 回读、账号关联、实机显示分别报告 |
 | 看完、移除、恢复 | 先唯一定位完整分册。只读完部分话数时保留该册。明确整套才用 `--series` | [归档与标签](references/library.md) 的备份与复查 |

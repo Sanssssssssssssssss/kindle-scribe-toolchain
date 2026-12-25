@@ -52,6 +52,8 @@ def validate(root=ROOT):
                   'skills/kindle-scribe/scripts/kindle.py', 'scripts/bootstrap.py',
                   'kindletool/tasks/cli.py', 'kindletool/tasks/runner.py', 'kindletool/tasks/errors.py',
                   'kindletool/tasks/delivery.py', 'kindletool/tasks/progress.py', 'kindletool/tasks/view.py',
+                  'kindletool/library/coverage.py', 'kindletool/library/updates.py',
+                  'kindletool/library/update_view.py', 'scripts/check_updates.cmd',
                   'scripts/accept.py', 'requirements/desktop.txt'):
         if not (root / entry).is_file():
             raise ValueError('Plugin entry or dependency is missing: ' + entry)
