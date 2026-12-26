@@ -80,21 +80,47 @@ def run(work, native, suite):
     before = sources(work)
     cwd = work / 'other directory'
     cwd.mkdir()
+    calls = []
 
-    def invoke(*args, fail=False):
+    def invoke(*args, fail=False, events=None):
+        calls.append(args[:2])
         proc = subprocess.run([sys.executable, str(CLI), *args], env=env, cwd=cwd, capture_output=True,
                               encoding='utf-8', errors='replace', timeout=90)
         require((proc.returncode != 0) == fail, f'CLI returned {proc.returncode}: {proc.stderr[-800:]} {proc.stdout[-400:]}')
+        if events is not None:
+            events.extend(json.loads(line) for line in proc.stderr.splitlines())
         return proc.stdout
 
     doctor = json.loads(invoke('doctor', '--require', 'desktop'))
     require(Path(doctor['data_root']) == work / 'data' and Path(doctor['code_root']) == ROOT, 'Isolation failed')
     pipeline = ('manga', 'pipeline')
-    job = ('--job', str(work / 'job'))
+    task_dir = work / 'data' / 'reading' / 'jobs' / 'starport'
+    task = ('--job', str(task_dir))
+    job = ('--job', str(task_dir / 'pipeline'))
+    events = []
+    outcome = json.loads(invoke('task', 'run', '--input', str(work / 'pages'), '--title', '星港',
+                                '--author', '林舟', '--no-upscale', '--max-pages', '6',
+                                '--progress', 'events', '--json', *task, events=events))
+    require(outcome['state'] == 'completed' and outcome['engine'] is None
+            and not outcome['scope']['install'] and Path(outcome['report']).is_file(),
+            'Unexpected local task outcome')
+    completed = [e['done'] for e in events if e['stage'] == 'pdf' and e['done']]
+    require(sorted(set(completed)) == [1, 2, 3] and completed == sorted(completed)
+            and events[-1]['state'] == 'completed', 'Incomplete or nonmonotonic progress')
+    location = json.loads(invoke('task', 'locate', '--chapter', '话010', *task))['locations']['pdf']
+    require((location['volume'], location['page']) == (2, 1), 'Wrong continuation point')
+    shelf = json.loads(invoke('library', 'overview', '--details'))
+    require(shelf['state'] == 'completed' and not shelf['refreshed']
+            and shelf['counts']['series'] == 1 and shelf['counts']['pdf'] == 2
+            and shelf['counts']['updates'] == {'unchecked': 1}, 'Unexpected offline library scope')
+    reader = Path(shelf['series'][0]['reading_pages'][0]['path'])
+    require(reader.as_uri() in Path(shelf['report']).read_text(encoding='utf-8')
+            and reader.read_bytes() == Path(outcome['reading_page']).read_bytes()
+            and Path(location['file']).as_uri() + '#page=1' in reader.read_text(encoding='utf-8'),
+            'Shelf, chapter page and bookmark disagree')
+    initial = grade(work)
     make = (*pipeline, 'prepare', '--input', str(work / 'pages'), '--title', '星港', '--author', '林舟',
             '--format', 'pdf', '--max-pages', '6', *job)
-    invoke(*make)
-    initial = grade(work)
     invoke(*make)
     require(grade(work) == initial and before == sources(work), 'Replay changed the inputs or output bytes')
 
@@ -111,10 +137,26 @@ def run(work, native, suite):
     original = path.read_bytes()
     try:
         path.write_bytes(original[:512])
+        damaged = json.loads(invoke('library', 'overview', '--details', fail=True))
+        require(damaged['state'] == 'partial' and damaged['warnings'] and not damaged['counts']['files']
+                and path.as_uri() not in Path(damaged['report']).read_text(encoding='utf-8'),
+                'Damaged PDF linked before a task recheck')
         verify('pdf', 'failed')
+        failure = json.loads(invoke('task', 'resume', *task, fail=True))
+        require(failure['error']['code'] == 'VERIFY_FAILED' and failure['state'] == 'blocked'
+                and 'reading_page' not in failure,
+                'Corrupted output reported as complete')
+        blocked = json.loads(invoke('library', 'overview'))
+        require(not blocked['counts']['reading_pages'] and blocked['tasks'][0]['code'] == 'VERIFY_FAILED',
+                'Blocked transfer remained readable through the shelf')
     finally:
         path.write_bytes(original)
-    plan = work / 'job' / 'workflow.json'
+    recovered = json.loads(invoke('task', 'resume', *task))
+    require(recovered['state'] == 'completed' and grade(work) == initial,
+            'Task recovery did not revalidate the restored files')
+    require(json.loads(invoke('library', 'overview'))['counts']['reading_pages'] == 1,
+            'Restored task did not return to shelf')
+    plan = task_dir / 'pipeline' / 'workflow.json'
     saved = plan.read_bytes()
     try:
         plan.write_text('[]', encoding='utf-8')
@@ -123,13 +165,17 @@ def run(work, native, suite):
         plan.write_bytes(saved)
     result = {**initial, 'unchanged_on_replay': True, 'truncated_pdf_rejected': True, 'missing_usb_rejected': True}
     result['invalid_plan_rejected'] = True
+    result['library'] = dict(offline=True, reading_pages=1, stale_link_blocked=True, direct_link_blocked=True, restored=True)
+    result['task'] = dict(checked_progress=completed, continuation=[2, 1], damaged_output_blocked=True,
+                          recovery_checked=True, harness_status_calls=calls.count(('task', 'status')))
     if suite:
         for name, args in (('unit', ['-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py']),
                            ('plugin', ['scripts/validate_package.py'])):
             proc = subprocess.run([sys.executable, '-X', 'utf8', *args], cwd=ROOT, env=env,
                                   capture_output=True, encoding='utf-8', errors='replace', timeout=300)
             (work / f'{name}.log').write_text(proc.stdout + proc.stderr, encoding='utf-8')
-            require(proc.returncode == 0, proc.stderr[-1600:] + proc.stdout[-400:])
+            if proc.returncode:
+                raise ValueError(proc.stderr[:1600] + proc.stderr[1600:][-1600:] + proc.stdout[-400:])
             if name == 'unit':
                 summary = next((s for s in proc.stderr.splitlines() if s.startswith('Ran ')), '')
                 require(summary and int(summary.split()[1]) > 0 and 'skipped=' not in proc.stderr,

@@ -1,12 +1,12 @@
 {
   "name": "kindle-scribe",
-  "version": "2.2.1",
-  "description": "通过 CLI 制作本机 PDF 或 Kindle Scribe 分册，验证成品并管理传书、标签与阅读归档。",
+  "version": "3.2.0",
+  "description": "用本机书架查分册、定位章节和跟踪任务，按需查更新、制作 PDF 或原生分册、传书、打标签和归档。",
   "skills": "./skills/",
   "repository": "https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain",
   "interface": {
     "displayName": "Kindle Scribe",
-    "shortDescription": "找漫画、分册超分、传书分类与看完归档",
+    "shortDescription": "浏览书架、按话续读、查更新、制作分册与换书归档",
     "developerName": "Sanssssssssssssssss",
     "category": "Productivity"
   }

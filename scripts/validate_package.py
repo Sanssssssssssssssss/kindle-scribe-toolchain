@@ -50,6 +50,13 @@ def validate(root=ROOT):
     for entry in ('kindle.py', 'kindletool/paths.py', 'kindletool/comics/workflow.py',
                   'kindletool/library/reading.py', 'kindletool/device/transfer.py',
                   'skills/kindle-scribe/scripts/kindle.py', 'scripts/bootstrap.py',
+                  'kindletool/tasks/cli.py', 'kindletool/tasks/runner.py', 'kindletool/tasks/errors.py',
+                  'kindletool/tasks/delivery.py', 'kindletool/tasks/progress.py', 'kindletool/tasks/view.py',
+                  'kindletool/library/coverage.py', 'kindletool/library/updates.py',
+                  'kindletool/library/update_view.py', 'scripts/check_updates.cmd',
+                  'kindletool/library/overview.py', 'kindletool/library/shelf_view.py',
+                  'kindletool/tasks/editions.py', 'kindletool/tasks/navigation.py', 'scripts/library.cmd', 'scripts/check_docs.py',
+                  'docs/guide.md', 'docs/guide.en.md', 'CONTRIBUTING.md',
                   'scripts/accept.py', 'requirements/desktop.txt'):
         if not (root / entry).is_file():
             raise ValueError('Plugin entry or dependency is missing: ' + entry)

@@ -1,0 +1,83 @@
+[简体中文](guide.md) · **English** · [Project home](../README.en.md)
+
+# Start with your local bookshelf
+
+On Windows with Python 3.13 or 3.14, run the [nine-page sample](../README.en.md#try-it-on-your-pc). Open `data/reading/overview/index.html` inside the sample directory. Select the reading index for 星港 and jump to chapter 10. You should land on the first page of volume two. The sample uses its own settings and library.
+
+Run the examples in PowerShell from the repository or extracted package root. For an existing installation, start here.
+
+```powershell
+$cli = (Resolve-Path skills/kindle-scribe/scripts/kindle.py).Path
+$cfg = python $cli doctor --require desktop | ConvertFrom-Json
+$homeDir = $cfg.data_root
+```
+
+## 1. Find a book or pending task
+
+Double-click `scripts/library.cmd` to rebuild and open the local shelf. The CLI also works from an agent.
+
+| Goal | PowerShell command | Result |
+| --- | --- | --- |
+| Summarize the library | `python $cli library overview` | Open `report` or read `to_add` for outstanding entries |
+| Find one series | `python $cli library overview --title 'Starport'` | Check `series[].files` and `reading_pages`. Exact titles take priority |
+| Refresh catalog data | `python $cli library overview --refresh --text` | Shows progress, then the report. Add `--title` to narrow the search |
+| Read the last full catalog check offline | `python $cli updates last --text` | Preserves the earlier result and exit code |
+| Find a task | `python $cli task list --title 'Starport'` | Returns the job path, stage, counters and next action |
+
+The shelf uses local editions in `ready`, receipts under `reading/jobs` and registered older bundles. Size totals cover these book files. Read `queue` for outstanding reading requests and `tasks` for unfinished jobs. To measure storage on a Scribe, connect it and run a separate inventory. Calibre still uses its own database through `library list`.
+
+**The HTML is an offline snapshot.** Run the launcher again after changing books or checking for updates. Filtered reports have separate filenames. Only an explicit refresh sends title and catalog queries to the configured service. Check availability with `python $cli doctor --require source`. A first check has no earlier baseline. After adding files, switching editions or upgrading an older report, 待复查 means the comparison needs to be refreshed.
+
+To pause a title use `python $cli updates pause --title 'Starport'`. Replace `pause` with `resume` to restore checks. If the online catalog uses a different title, verify the edition and author before using `updates bind --help`. The [catalog reference](../skills/kindle-scribe/references/updates.md) covers the details in Chinese.
+
+## 2. Make your own PDFs
+
+Use page images you have permission to process. Put each chapter in a separate folder under `$homeDir`. These Chinese folder names mean chapters 1, 2 and 10.
+
+```text
+inbox/Starport/
+  第1话/001.jpg
+  第1话/002.jpg
+  第2话/001.jpg
+  第10话/001.jpg
+```
+
+```powershell
+$pages = Join-Path $homeDir 'inbox/Starport'
+$job = Join-Path $homeDir 'reading/jobs/starport-v1'
+python $cli task run --input $pages --job $job --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
+python $cli task locate --job $job --chapter '第10话'
+python $cli library overview --title 'Starport' --text
+```
+
+The defaults preserve page order and margins and leave upscaling off. Adjust volume limits with `--max-pages` and `--max-mib`. For a preview, replace `run` with `plan`, then execute `task run --job $job`. A saved job fixes its scope. Use a fresh directory and a distinct edition title when changing it.
+
+- **Read a chapter.** Follow progress in `progress.html`. After verification, open `reading-index.html`. If your PDF viewer ignores page links, use the printed page number or bookmark. For older tasks the shelf builds a separate index.
+- **Resolve a combined chapter.** Exact labels take priority. If chapter 10 belongs to a combined 9–11 entry, `matches.pdf.kind=range` locates the start of the group. Decimal chapters are separate. Volumes and chapters use distinct numbering. Check `error.context.candidates` for ambiguous labels.
+- **Send to a Scribe.** Native volumes need the `comics` feature, Calibre and an existing KindleGen installation. Confirm the scope and use USB file transfer. Verify the transfer, account tags and on-device display separately. The Chinese [task guide](../skills/kindle-scribe/references/tasks.md) and [library reference](../skills/kindle-scribe/references/library.md) cover delivery and archiving.
+
+For stock firmware, see the Chinese notes on [account tags](kindle-account.md) and [checking the result on the device](kindle-tags.md). The [optional KC interface](kindle-kc.md) requires an existing authorized runtime.
+
+## 3. Recover from an interruption
+
+| Symptom | Next step |
+| --- | --- |
+| Empty shelf | Check `data_root` in `doctor`. Keep tasks and outputs together. The shelf does not scan arbitrary PDF folders |
+| A `partial` result | Open `report`. For exit 2 inspect `warnings` and unmatched series. For exit 4 inspect failed catalog queries. Offline success only indicates that the snapshot was built |
+| A job is still running | Open its `progress.html` or run `python $cli task watch --job $job` |
+| Process stopped | Inspect `task status --job $job`. Confirm the original inputs, device and approved scope before `task resume --job $job` |
+| Broken index or `VERIFY_FAILED` | The shelf skips the affected PDF edition. Preserve the job and source pages. Check for missing, replaced or damaged volumes and restore them before resuming. Bookmark lookup performs lightweight checks. Full verification runs during delivery |
+
+## 4. Integrate another agent
+
+The default output is one JSON document on stdout. Use `--text` for a terminal summary. For task events request `--progress events` and read one JSON object per stderr line. Match `schema_version`, `state` and `receipts` to the requested scope. Handle failures through `error.code` and `next_action`. The shelf returns a compact summary by default. Read `manifest` or request `--details` for the full book list.
+
+| Path under the library root | Contents |
+| --- | --- |
+| `ready/` | Local book files |
+| `reading/jobs/<job>/` | Plan, progress, indexes and receipts |
+| `reading/overview/index.html` and `index.json` | Shelf and inventory. Title filters use `filtered` as the basename |
+| `reading/updates/` | Bindings, per-series results, successful comparisons and catalog reports |
+| `recovery/` | Archived books and readable sidecars |
+
+Keep the data directory when upgrading. Replace the code and check the paths and dependencies with `doctor`. If you installed a copied skill, rerun setup with `--install-skill`. Reports and logs can expose personal titles, file paths and device information. Keep them local. See the [contributing guide](../CONTRIBUTING.md) for the verification workflow.

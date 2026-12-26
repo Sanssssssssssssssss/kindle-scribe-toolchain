@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import shutil
@@ -161,6 +162,8 @@ def build_pdf(job, workers):
                                     del hashes[count:]
                                 break
                         end += 1
+                        if os.environ.get('KINDLETOOL_TASK_EVENTS') == '1':
+                            print(json.dumps({'pdf_chapters': end}), flush=True)
                     if start == end:
                         raise ValueError('A chapter exceeds the PDF budget. Split it with --selection.')
                     toc = expected_toc(chapters[start:end])
@@ -180,5 +183,7 @@ def build_pdf(job, workers):
                     temp.rename(file)
             start = end
             books.append(book)
+            write_json(job / 'pdf-progress.json', {'books': len(books), 'chapters': start,
+                                                    'total_chapters': len(chapters)})
     write_json(job / 'desktop.json', dict(source_hash=profile['source_hash'], books=books))
     return books

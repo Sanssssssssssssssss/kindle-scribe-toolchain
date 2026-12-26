@@ -2,6 +2,15 @@
 
 `$cli` 指向技能里的 `scripts/kindle.py`，`$job` 是绝对任务目录。按本次目标选一行执行。
 
+## 本机书架
+
+- `python $cli library overview` 离线建书架。优先读 `counts`、`to_add`、`tasks`、`queue`、`warnings`，给读者 `report` 链接。全量 JSON 在 `manifest`，只有确实需要所有分册路径时加 `--details`。
+- `python $cli library overview --title '星港'` 返回所选 `series[]`，单独保存报告。优先用 `reading_pages[]` 里目标版本的 `path` 和 `job`。用 `task locate --job $job --chapter '第10话'` 查页。仅有旧版文件时可打开分册，不推断未收录的书签。
+- `--refresh` 才会查询线上目录。退出码 2 或 4 时先看是否有 `report`，有则可用其余结果。未查新、已暂停、目录落后、待复查都不能说明已追平。查询范围和错误见[更新说明](updates.md)。
+- `queue` 列出阅读请求，`tasks` 列出尚未完成的制作和投递任务。交付前以具体任务回执为准。书架不证明设备仍有某本书。完整手册位于代码根目录的 `docs/guide.md`。
+
+## 阅读操作
+
 | 目的 | 命令 | 约束 |
 | --- | --- | --- |
 | 在电脑找书 | `python $cli reading find '作品名' --local-only` | 查看 `local` 和缓存书目。`live=false` 时无法确认设备现状 |

@@ -14,7 +14,7 @@ from kindletool.library.tags import create_account_collection
 from kindletool.paths import SITE
 
 
-def archived_books(root, registry):
+def archived_books(root, registry, backup_ids=None):
     state = root / 'reading' / 'state.json'
     if not state.exists():
         return {}
@@ -30,6 +30,8 @@ def archived_books(root, registry):
     ready = {}
     for task in reversed(queue.get('finished', [])):
         for book in task.get('books', []):
+            if backup_ids is not None and book.get('backup_id') not in backup_ids:
+                continue
             if book.get('status') != 'removed' or (task['device_id'], book['path']) in active:
                 continue
             candidates = indexed[PurePosixPath(book['path']).name]
@@ -153,9 +155,9 @@ def cleanup(client, root, ready):
             'pending': pending, 'cloud_book_records_deleted': 0, 'device_verified': False}
 
 
-def run(root, action, apply=False):
+def run(root, action, apply=False, *, backup_ids=None):
     registry = load(root / 'catalog' / '本地合订本标签.json')
-    ready = archived_books(root, registry)
+    ready = archived_books(root, registry, backup_ids)
     if action == 'status' or not apply:
         return {'registered_books': len(registry['books']), 'archived_ready_for_tag_cleanup': list(ready),
                 'applied': False}

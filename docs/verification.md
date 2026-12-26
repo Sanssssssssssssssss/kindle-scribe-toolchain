@@ -1,8 +1,10 @@
-# 2.2.1 验收
+# 插件与交付验收
 
 验收分成两件事。读者任务检查实际成品与该次投递凭证。插件开发用独立测试数据对照已知页序、偏好和错误处理。
 
 ## 每次交付
+
+新任务按[任务说明](../skills/kindle-scribe/references/tasks.md)运行。用一份终态 JSON 检查 `state=completed`、请求范围和对应的 `receipts`。制作、回读和标签分别列证据。打开任务下的 `progress.html` 可查看交付文件。旧版独立验收仍使用以下命令，任务封装后的 `$job` 对应 `pipeline_job`。
 
 ```powershell
 $cli = (Resolve-Path skills/kindle-scribe/scripts/kindle.py).Path
@@ -24,7 +26,7 @@ python $cli manga pipeline verify --target pdf --job $job
 
 ## 插件验收
 
-在 Windows 的独立 Python 环境中运行。每次使用全新输出目录，命令最后输出一份 JSON。CI 执行 `--suite`，发布前在有原生工具的机器上再加 `--native`。
+在 Windows 的独立 Python 环境中运行。每次使用全新输出目录，命令最后输出一份 JSON。CI 在 Windows 的 Python 3.13 和 3.14 上检查文档及 `--suite`，从发布包重新安装桌面依赖，独立跑一次 PDF 验收。发布前在有原生工具的机器上再加 `--native`。
 
 ```powershell
 python -m pip install -r requirements/runtime.txt -r requirements/desktop.txt -r requirements/development.txt
@@ -32,8 +34,11 @@ python -X utf8 scripts/accept.py run --suite --work ".preview/agent gate"
 python -X utf8 scripts/accept.py run --suite --native --work ".preview/native gate"
 ```
 
-- `run` 从不同工作目录调用技能，生成、重跑、校验输出。独立评分器不导入制书模块，直接检查成品。额外故意截断 PDF 和请求缺凭证的 USB 验收，两者必须失败。
+- `run` 从另一工作目录调用技能，通过 `task run --no-upscale` 制作 PDF。独立评分器渲染成品，检查进度事件、目录位置及旧命令重跑一致性。截断 PDF 后续做必须返回 `VERIFY_FAILED`，还原后必须能重新验收。缺少 USB 回执必须失败。
+- `library overview` 需从同一验收书库读出两册、同一份阅读目录和正确的跳页链接。截断一册后先离线打开书架，确认直链和可读目录都已撤下，再触发任务复核，恢复后重新确认书架可读。
+- `tests/test_tasks.py` 用隔离设备与账号替身模拟第 6 册断线、错设备、低容量、归档失败、登录过期、无关队列与并发争用。模拟检查执行顺序、范围和下一步。实际 USB、账号和屏幕显示需要分别验收。
 - `--suite` 还运行单元与集成用例，核对插件身份、技能引用和依赖固定版本。诊断保存在工作目录下的 `unit.log` 与 `plugin.log`。
+- `tests/test_updates.py` 用隔离目录和模拟书目检查追更。重复查询应保留未补卷话，目录失败应保留上次成功基准，停查的作品应跳过联网。真实书库按[查更新说明](../skills/kindle-scribe/references/updates.md)核对范围和未决项。
 - `--native` 使用已装的 KCC、KindleGen、Calibre 和 KindleUnpack。用 6 张自制页检查自然排序、封面、作者、方向与重跑摘要。第二组超预算样本按书脊顺序独立拆图核对。
 - 发布检查先用 skill-creator 的 `quick_validate.py` 校验 `skills/kindle-scribe`，再从干净提交运行 `python scripts/build_release.py --output .preview/release`。解压后独立安装桌面依赖并运行验收。依赖位置可用 `KINDLETOOL_TOOLS` 指定。
 
@@ -48,4 +53,4 @@ python scripts/accept.py grade --work ".preview/forward"
 
 评分要求 9 个渲染页按真实数值顺序排列、作者与标题一致、两册为 6 页与 3 页、3 个书签准确。任何一项失败均返回非零。适配其他场景时额外抽测只读查找、读到半册、未授权云端删除、账号成功但实机未确认等决策，按[阅读规则](../skills/kindle-scribe/references/rules.md)评判动作与证据。
 
-本轮结果见[数据](verification.json)和[性能与限制](optimization.md)。此前的测试数据保存在 [2.1.0 记录](history/v2.1.0/verification.md)。
+[3.2.0 验收记录](verification-v3.2.json)包含 101 项测试、书架与阅读目录联动、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。

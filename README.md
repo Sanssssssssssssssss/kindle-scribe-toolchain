@@ -9,12 +9,13 @@
 <h1 align="center">Kindle Scribe Toolchain</h1>
 
 <p align="center">
-  找漫画，按章节做成带目录的 PDF，或分册传到 Scribe。读完再归档。
+  在本机书架找漫画、查更新、按话续读。做成 PDF 或分册传到 Scribe，读完再归档。
 </p>
 
 <p align="center">
   <a href="#先在电脑上试读">先在电脑上试读</a> &nbsp;·&nbsp;
   <a href="#交给-codex">交给 Codex</a> &nbsp;·&nbsp;
+  <a href="./docs/guide.md">使用手册</a> &nbsp;·&nbsp;
   <a href="./skills/kindle-scribe/references/setup.md">Scribe 配置</a> &nbsp;·&nbsp;
   <a href="./docs/optimization.md">超分实测</a>
 </p>
@@ -33,7 +34,7 @@ $demo = Join-Path $env:TEMP ([guid]::NewGuid())
 (Get-ChildItem "$demo/data/ready" -Recurse -Filter *.pdf).FullName
 ```
 
-无需连接 Kindle。看到 `"state": "passed"` 后，打开输出的两册 PDF。样例《星港》共 **9 页**，目录按第 1、2、10 话排列。
+无需连接 Kindle。看到 `"state": "passed"` 后，打开 `$demo/data/reading/overview/index.html` 试用样例书架。样例《星港》共 **9 页**，目录按第 1、2、10 话排列。
 
 <details>
 <summary><strong>用自己的漫画做一本 PDF</strong></summary>
@@ -43,22 +44,24 @@ $demo = Join-Path $env:TEMP ([guid]::NewGuid())
 ```powershell
 $pages = Join-Path $cfg.data_root 'inbox/Starport'
 $job = Join-Path $cfg.data_root 'reading/jobs/starport-v1'
-python $cli manga pipeline prepare --input $pages --job $job `
-  --title 'Starport' --author 'Lin Zhou' --format pdf
-python $cli manga pipeline verify --target pdf --job $job
+python $cli task run --input $pages --job $job `
+  --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
 ```
 
-验收结果列出每册路径和页数。默认保留原页序和完整画面。中断后可用同一命令续做。
+打开任务目录里的 `progress.html` 看进度，完成后用 `reading-index.html` 按话跳页。中断后用 `python $cli task resume --job $job`。更多选项见[任务与错误处理](./skills/kindle-scribe/references/tasks.md)。
 
 </details>
 
 ## 交给 Codex
+
+双击 `scripts/library.cmd` 打开离线书架，或运行 `python $cli library overview --text`。需要联网查新时加 `--refresh`。
 
 安装时加上 `--install-skill`，在下一轮对话中调用 `$kindle-scribe`。
 
 | 你可以这样说 | 工具会做什么 |
 | --- | --- |
 | “我想看《星港》，先做成 PDF 放电脑。” | 先查书库，缺书时登记想读，素材齐了就按章节分册。 |
+| “查一下哪些漫画更新了。” | [按需查更新](./skills/kindle-scribe/references/updates.md)，列出本机可补的卷话。也可双击 `scripts/check_updates.cmd`。 |
 | “传到 Scribe，按系列打标签。” | 制作原生分册，USB 写入后逐册回读，再核对账号标签。 |
 | “第一册看完了，帮我收起来。” | 确认书目，备份书和可读取的阅读资料，校验后移除设备副本。 |
 
@@ -66,4 +69,4 @@ python $cli manga pipeline verify --target pdf --job $job
 
 ---
 
-[漫画制作](./skills/kindle-scribe/references/manga.md) · [书库与归档](./skills/kindle-scribe/references/library.md) · [Agent 指南](./skills/kindle-scribe/SKILL.md) · [验收方法](./docs/verification.md) · [更新记录](./CHANGELOG.md)
+[漫画制作](./skills/kindle-scribe/references/manga.md) · [书库与归档](./skills/kindle-scribe/references/library.md) · [参与开发](./CONTRIBUTING.md) · [Agent 指南](./skills/kindle-scribe/SKILL.md) · [验收方法](./docs/verification.md) · [更新记录](./CHANGELOG.md)

@@ -157,6 +157,18 @@ def prepare_reading_file(source, destination, item):
 
 
 def main():
+    if sys.argv[1:3] == ['library', 'overview']:
+        from kindletool.library.overview import main as run_overview
+        return run_overview(sys.argv[3:])
+
+    if sys.argv[1:2] == ['updates']:
+        from kindletool.library.updates import main as run_updates
+        return run_updates(sys.argv[2:])
+
+    if sys.argv[1:2] == ['task']:
+        from kindletool.tasks.cli import main as run_task
+        return run_task(sys.argv[2:])
+
     from kindletool.comics.commands import add_manga_commands, run_manga
     from kindletool.library.reading import add_commands, run_reading
     from kindletool.library.tags import add_tag_commands, run_tags
@@ -164,10 +176,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', action='version', version=VERSION)
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('task', help='本机制作、换书、进度和续做，详见 task --help')
+    sub.add_parser('updates', help='手动查询漫画更新，详见 updates --help')
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
     doctor.add_argument('--require', choices=('desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
-    library = sub.add_parser('library', help='执行 calibredb，作用于项目书库')
+    library = sub.add_parser('library', help='overview 查看本机书架，其余命令转给 calibredb',
+                             description='用 library overview --help 查看书架选项。其余参数传给项目书库的 calibredb。')
     library.add_argument('arguments', nargs=argparse.REMAINDER)
     device = sub.add_parser('device', help='通过 USB 读取容量、传书、备份和移除')
     device.add_argument('arguments', nargs=argparse.REMAINDER)
