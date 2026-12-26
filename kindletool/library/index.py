@@ -14,6 +14,9 @@ from .audit import collect
 from .organize import available, directory, publish, run_calibre
 
 
+WINDOWS_DB_LIMIT = 88
+
+
 def _saved_authors(root, rows):
     """Apply local catalogue corrections only to exactly matching file revisions."""
     path = root / 'catalog' / 'calibre' / 'authors.json'
@@ -177,18 +180,22 @@ def _html(rows, counts, records):
 
 def _reuse(target, fingerprint):
     if target.is_symlink() or target.is_junction() or target.resolve() != target:
-        raise Problem('UNSAFE_DESTINATION')
+        raise Problem('UNSAFE_DESTINATION', path=str(target))
     path = target / 'manifest.json'
-    if path.is_symlink() or not path.is_file():
-        raise Problem('OUTPUT_CONFLICT')
     try:
-        info = json.loads(path.read_text(encoding='utf-8'))
-        if (info['fingerprint'] != fingerprint or info['html'] != _digest(target / 'index.html')
-                or info['database'] != _digest(target / 'db' / 'metadata.db')):
+        if path.is_symlink() or not path.is_file():
             raise ValueError
-        return info['unknown_authors']
+        info = json.loads(path.read_text(encoding='utf-8'))
+        unknown = info['unknown_authors']
+        if (info['fingerprint'] != fingerprint or type(unknown) is not int or unknown < 0
+                or 'html' not in info or 'database' not in info):
+            raise ValueError
     except (KeyError, TypeError, ValueError) as exc:
-        raise Problem('OUTPUT_CONFLICT') from exc
+        raise Problem('OUTPUT_CONFLICT', path=str(target), file=str(path), reason='manifest') from exc
+    for key, path in (('html', target / 'index.html'), ('database', target / 'db' / 'metadata.db')):
+        if not path.is_file() or info[key] != _digest(path):
+            raise Problem('OUTPUT_CONFLICT', path=str(target), file=str(path), reason=key)
+    return unknown
 
 
 def shelf_link(root, classified=None):
@@ -199,15 +206,9 @@ def shelf_link(root, classified=None):
             return None
         audit, fingerprint = _inventory(root, None, classified)
         target = base / fingerprint[:16]
-        if target.resolve() != target:
-            return None
-        manifest = target / 'manifest.json'
-        if manifest.is_symlink() or not manifest.is_file():
-            return None
-        info = json.loads(manifest.read_text(encoding='utf-8'))
-        page = target / 'index.html'
-        if info['fingerprint'] == fingerprint and info['html'] == _digest(page):
-            return dict(report=str(page), files=audit['counts']['files'])
+        if target.is_dir():
+            _reuse(target, fingerprint)
+            return dict(report=str(target / 'index.html'), files=audit['counts']['files'])
     except (OSError, KeyError, TypeError, ValueError, Problem):
         return None
     return None
@@ -217,20 +218,25 @@ def organize(root, title=None, apply=False):
     available()
     audit, fingerprint = _inventory(root, title)
     rows, counts = audit['files'], audit['counts']
-    counts['saved_authors'] = sum('authors' in row for row in rows)
-    summary = f"{counts['series']} 部作品、{len(rows)} 个文件，含 {counts['unindexed']} 个书架未列出的版本"
-    result = dict(schema_version=1, state='planned', exit_code=0, counts=counts,
-                  fingerprint=fingerprint, reply=f'{summary}。可用 --apply 生成独立书目和网页。')
-    if not apply:
-        return result
-    target = directory(root, 'catalog', 'calibre') / fingerprint[:16]
-    if os.name == 'nt' and len(str(target / 'db')) >= 89:
-        raise Problem('CALIBRE_PATH_LIMIT', tool='calibre-debug', limit=88)
+    target = root / 'catalog' / 'calibre' / fingerprint[:16]
+    db_path = str(target / 'db')
+    if os.name == 'nt' and len(db_path) > WINDOWS_DB_LIMIT:
+        raise Problem('CALIBRE_PATH_LIMIT', tool='calibre-debug', path=db_path,
+                      length=len(db_path), limit=WINDOWS_DB_LIMIT,
+                      root_limit=WINDOWS_DB_LIMIT - (len(db_path) - len(str(root))))
     reused = target.exists() or target.is_symlink() or target.is_junction()
-    reused_records = len(rows)
     if reused:
         unknown = _reuse(target, fingerprint)
-    else:
+    counts['saved_authors'] = sum('authors' in row for row in rows)
+    summary = f"{counts['series']} 部作品、{len(rows)} 个文件，含 {counts['unindexed']} 个书架未列出的版本"
+    result = dict(schema_version=1, exit_code=0, counts=counts, fingerprint=fingerprint)
+    if not apply:
+        plan = '已有目录校验通过，可用 --apply 复用' if reused else '可用 --apply 生成独立书目和网页'
+        result.update(state='planned', reply=f'{summary}。{plan}。')
+        return result
+    reused_records = len(rows)
+    if not reused:
+        directory(root, 'catalog', 'calibre')
         # Avoid thousands of synchronous database journal writes on a removable disk.
         # Only the new metadata database is staged locally. Commit on the library volume.
         # Windows limits the path for a newly created database more strictly than an existing one.

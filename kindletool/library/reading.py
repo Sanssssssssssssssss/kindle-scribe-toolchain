@@ -185,10 +185,29 @@ class ReadingQueue:
         if snapshot is None and self.inventory_path.is_file():
             snapshot = json.loads(self.inventory_path.read_text(encoding='utf-8'))
         matches = select_books(snapshot, args.title, args.series, search=True) if snapshot else []
-        key = title_key(args.title)
-        local = [str(path) for name in ('inbox', 'ready') for path in (self.root / name).glob('*')
-                 if key in title_key(path.name if path.is_dir() else path.stem)]
-        return {'live': self.inventory is not None, 'matched': len(matches), 'local': sorted(local),
+        from .coverage import packed_books, select_paths
+        warnings = []
+        ready = self.root / 'ready'
+        candidates = [(path, series, title) for path, series, title, _, _ in packed_books(ready, warnings)]
+        parents = {path.parent.parent for path, _, _ in candidates}
+        parents.update(Path(receipt).parent.parent for receipt in warnings)
+        for folder in (self.root / 'inbox', ready):
+            if folder.is_symlink() or folder.is_junction():
+                continue
+            for path in folder.glob('*'):
+                if path not in parents and not path.is_symlink() and not path.is_junction():
+                    candidates.append((path, '', path.name if path.is_dir() else path.stem))
+        local = select_paths(args.title, candidates)
+        source = 'live' if self.inventory is not None else 'cache' if snapshot is not None else 'none'
+        device_note = {'live': f'设备匹配 {len(matches)} 项', 'cache': f'设备缓存匹配 {len(matches)} 项，实机待核对',
+                       'none': '没有设备书目可供核对'}[source]
+        reply = f'本机找到 {len(local)} 项候选。{device_note}。'
+        if warnings:
+            reply += f'有 {len(warnings)} 项本机记录需要复核。'
+        return {'live': self.inventory is not None, 'matched': len(matches), 'device_source': source,
+                'local_count': len(local), 'reply': reply,
+                'local': [str(p) for p in sorted(local, key=lambda p: [natural_key(s) for s in p.parts])],
+                'warnings': warnings,
                 'books': matches if args.series else matches[:40]}
 
     def want(self, args):

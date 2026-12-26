@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from kindletool.comics.bundles import read_json, write_json
-from kindletool.library.coverage import collect, compare, fingerprint, identity, import_native, labels
+from kindletool.library.coverage import collect, compare, fingerprint, identity, import_native, labels, matching_files
 from kindletool.library.reading import title_key
 from kindletool.paths import CODE_ROOT, ROOT
 from kindletool.tasks.errors import Problem, classify, enrich
@@ -209,8 +209,10 @@ def check(root, store, bindings, title=None, workers=2, query=catalog, progress=
         key_filter = identity(title)
         if not key_filter:
             raise Problem('INVALID_OPTIONS', '请指定有效的本机漫画名称。')
-        local = ({key_filter: local[key_filter]} if key_filter in local else
-                 {k: item for k, item in local.items() if key_filter in k})
+        selected = matching_files(local, title)
+        # Check whole series only. A document hit in a mixed series must stay offline.
+        local = {key: dict(item, document_only=(item['files'] & selected) <= item['documents'])
+                 for key, item in local.items() if item['files'] & selected}
         if not local:
             raise Problem('BOOK_NOT_FOUND', '找不到匹配的本地漫画。')
     # Standalone documents have no chapter sequence. Keep them off the public lookup path.

@@ -29,6 +29,9 @@
 !/.agents/plugins/
 /.codex/*
 !/.codex/config.toml
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/kindle-reviewer.toml
 /tests/kc_experiment.py
 **/__pycache__/
 **/*.pyc

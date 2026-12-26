@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -63,6 +64,10 @@ def validate(root=ROOT):
                   'scripts/accept.py', 'requirements/desktop.txt'):
         if not (root / entry).is_file():
             raise ValueError('Plugin entry or dependency is missing: ' + entry)
+    role = tomllib.loads((root / '.codex/agents/kindle-reviewer.toml').read_text(encoding='utf-8'))
+    if role.get('name') != 'kindle_reviewer' or not all(
+            isinstance(role.get(key), str) and role[key].strip() for key in ('description', 'developer_instructions')):
+        raise ValueError('Missing or incomplete Kindle reviewer role.')
     portable = json.loads((root / 'plugin.json').read_text(encoding='utf-8'))
     compatibility = json.loads((root / '.codex-plugin/plugin.json').read_text(encoding='utf-8'))
     if portable.get('$schema') != 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json':

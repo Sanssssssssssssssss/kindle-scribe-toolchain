@@ -29,6 +29,8 @@ def display(data, details):
         update = row['update']
         if details or update['state'] in ('updates', 'gaps'):
             print(row['title'], STATUS[update['state']], update.get('note', ''))
+            for book in row['books']:
+                print('  ', _label(book), book['file'])
             for page in row['reading_pages']:
                 print('  ↗', page['path'])
     for task in data['tasks']:
@@ -36,6 +38,12 @@ def display(data, details):
     if data['warnings']:
         print(f"有 {len(data['warnings'])} 项需检查，见 {data['manifest']}")
     print(data['report'])
+
+
+def _label(book):
+    number = book['number']
+    prefix = f"第 {str(number).removesuffix('.0')} 册 · " if number is not None else ''
+    return prefix + book['title'] + ' · EPUB'
 
 
 def _card(row):
@@ -52,6 +60,8 @@ def _card(row):
         modes.append('epub')
     if status == 'document':
         ends = '已保存到本机'
+    elif any(book['document'] for book in row['books']):
+        modes.append('document')
     if pdf:
         modes.append('pdf')
     if status in ('updates', 'gaps'):
@@ -59,8 +69,13 @@ def _card(row):
     if status in ('stale', 'failed', 'unmatched', 'behind', 'unchecked'):
         modes.append('review')
     editions = ''.join(link(page['path'], '阅读目录 · ' + page['title']) for page in row['reading_pages'])
-    book_links = ''.join(link(p, Path(p).name) for p in row['files'])
-    search = ' '.join([row['title'], identity(row['title']), str(update.get('source_title', ''))])
+    labels = {book['file']: _label(book) for book in row['books']}
+    book_links = ''.join(link(p, labels.get(p, Path(p).name)) for p in row['files'])
+    if not ends and labels:
+        ends = f'本机有 {len(labels)} 册 EPUB'
+    search = ' '.join([row['title'], identity(row['title']), str(update.get('source_title', '')),
+                       *(Path(p).name for p in row['files']), *labels.values(),
+                       *(identity(book['title']) for book in row['books'])])
     note = update.get('note')
     detail = f'<p>{text(note)}</p>' if note and note != '—' else ''
     stamp = update.get('checked_at', '')[:10]
@@ -81,8 +96,10 @@ def _pending(data):
                     f'{text(action.get("message", ""))}</li>')
     for row in data['queue']:
         kind = '想读' if row['kind'] == 'want' else '归档'
+        status = ('本机已有同名 EPUB，请核对版本' if row.get('local_candidate')
+                  else QUEUE.get(row['status'], row['status']))
         limit = ' · 仅本机' if row['local_only'] else ''
-        rows.append(f'<li>{text(row["title"])}　{kind} · {text(QUEUE.get(row["status"], row["status"]))}{limit}</li>')
+        rows.append(f'<li>{text(row["title"])}　{kind} · {text(status)}{limit}</li>')
     if data['warnings']:
         rows.append(f'<li>有 {len(data["warnings"])} 项记录需要检查，详见本机 JSON 中的 warnings。</li>')
     return '<aside><h2>任务与阅读队列</h2><ul>' + ''.join(rows) + '</ul></aside>' if rows else ''
@@ -134,7 +151,7 @@ const controls=document.getElementById('controls'), field=document.getElementByI
 scope=document.getElementById('scope'), cards=Array.from(document.querySelectorAll('article'));
 function key(value){return value.normalize('NFKC').replace(/\\s/g,'').toLowerCase()}
 function show(){
-  const term=key(field.value);
+  const term=key(field.value).replace(/^[《〈「『]+|[》〉」』]+$/g,'');
   let count=0;
   for(const card of cards){
     card.hidden=!key(card.dataset.name).includes(term)||!card.dataset.modes.split(' ').includes(scope.value);

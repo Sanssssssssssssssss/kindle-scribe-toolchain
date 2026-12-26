@@ -155,7 +155,22 @@ def run(work, data):
         books[book] = result['sha256']
         if source == comic:
             require(result['cover'] and result['pages'] == 9 and result['chapters'] == 3, 'Bad comic receipt')
-            call(*args, error='OUTPUT_CONFLICT')
+            conflict = call(*args, error='OUTPUT_CONFLICT')
+            require(conflict['error']['context']['path'] == str(book.parent)
+                    and '--number' in conflict['reply'] and '另选书名' not in conflict['reply'],
+                    'The suggested fix does not change the occupied series slot')
+        # Start from the requested name, as a reader would on a later visit.
+        lookup = subprocess.run([sys.executable, CLI, 'reading', 'find', title, '--local-only'],
+                                cwd=work, env=env, capture_output=True, check=True, encoding='utf-8', timeout=30)
+        found = json.loads(lookup.stdout)['result']
+        require(not found['live'] and found['local'] == [str(book)] and found['local_count'] == 1
+                and found['matched'] == 0 and found['device_source'] == 'none', 'Book lost on local lookup')
+        selected = call('overview', '--title', title)
+        require(selected['counts']['files'] == 1 and selected['series'][0]['files'] == [str(book)]
+                and selected['series'][0]['books'][0]['title'] == title, 'Shelf missed the requested original title')
+        require([r['path'] for r in call('audit', '--title', title)['files']] == [str(book)]
+                and call('index', '--title', title, state='planned')['counts']['files'] == 1,
+                'Audit and index must select the same book as the shelf')
     broken = work / '缺页.epub'
     with ZipFile(next(iter(books))) as source, ZipFile(broken, 'x') as damaged:
         for entry in source.namelist():
@@ -174,7 +189,7 @@ def run(work, data):
     return dict(state='passed', epub_books=2, comic_pages=9, chapter_links=3, cover_and_authors_verified=True,
                 conflict_blocked=True, missing_page_blocked=True, baseline_damage_detected=True, catalogue_reused=True, catalogue_links=2,
                 sources_unchanged=True, author_correction_verified=True, device_accessed=False,
-                prequel_verified=True, legacy_records_reused=2, added_records=1)
+                prequel_verified=True, original_title_lookups=2, legacy_records_reused=2, added_records=1)
 
 
 if __name__ == '__main__':

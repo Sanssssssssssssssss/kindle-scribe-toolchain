@@ -121,6 +121,68 @@ def _include_pdf(status, root, include):
         include(status['title'], file, entries)
 
 
+def packed_books(ready, warnings):
+    """Use only verified, current EPUB receipts, even for a quick reading lookup."""
+    if ready.is_symlink() or ready.is_junction():
+        warnings.append(str(ready))
+        return
+    for receipt in ready.glob('*/EPUB*/book.json'):
+        try:
+            if receipt.is_symlink() or receipt.resolve() != receipt:
+                raise ValueError
+            packed = read_json(receipt, raw=True)
+            name = packed['filename']
+            if (not isinstance(name, str) or Path(name).name != name or ':' in name
+                    or Path(name).suffix.lower() != '.epub' or packed['state'] != 'verified'):
+                raise ValueError
+            book = receipt.parent / name
+            if book.is_symlink() or book.resolve() != book:
+                raise ValueError
+            info = book.stat()
+            if info.st_size != packed['bytes'] or info.st_mtime_ns != packed['mtime_ns']:
+                raise ValueError
+            # Series ordering belongs to the catalogue. Only actual page bookmarks
+            # establish manga coverage, even if the book title is a number.
+            ordinal = packed.get('number')
+            if ordinal is not None and (not packed['series'] or type(ordinal) not in (int, float)
+                                        or not math.isfinite(ordinal) or ordinal < 0):
+                raise ValueError('Invalid EPUB series number')
+            entries = [b[0] for b in packed.get('bookmarks', [])]
+            title = packed['title']
+            series = packed['series'] or title
+            _validate_entries(title, entries or ['正文'])
+            _validate_entries(series, entries or ['正文'])
+            if not info.st_size or not book.is_file():
+                raise ValueError
+            yield book, series, title, ordinal, entries
+        except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError, OverflowError):
+            warnings.append(str(receipt))
+
+
+def select_paths(title, candidates):
+    """Prefer a complete series or book name over partial hits, including sequels."""
+    key, series_key = title_key(title), identity(title)
+    exact, partial = set(), set()
+    for path, series, original in candidates:
+        group = identity(series)
+        if group and series_key == group and key == series_key:
+            exact.add(path)
+            continue
+        names = {title_key(path.stem), title_key(path.name)}
+        if original:
+            names.add(title_key(original))
+        if key in names:
+            exact.add(path)
+        elif (series_key and series_key in group) or any(key in name for name in names):
+            partial.add(path)
+    return exact or partial
+
+
+def matching_files(local, title):
+    return select_paths(title, ((path, item['title'], item['packed_titles'].get(path))
+                                for item in local.values() for path in item['files']))
+
+
 def collect(root):
     """Read output metadata only. A stale receipt without a local file is insufficient."""
     ready = (root / 'ready').resolve()
@@ -231,36 +293,16 @@ def collect(root):
                             include(book['series'], _legacy_file(book['file'], ready), book['native_chapters'])
                     except bad_record:
                         warnings.append(f'{proof}#{index}')
-    for receipt in ready.glob('*/EPUB*/book.json'):
+    for book, series_name, title, ordinal, entries in packed_books(ready, warnings):
         try:
-            if receipt.is_symlink() or receipt.resolve() != receipt:
-                raise ValueError
-            packed = read_json(receipt, raw=True)
-            name = packed['filename']
-            if (not isinstance(name, str) or Path(name).name != name or ':' in name
-                    or Path(name).suffix.lower() != '.epub' or packed['state'] != 'verified'):
-                raise ValueError
-            book = receipt.parent / name
-            if book.is_symlink() or book.resolve() != book:
-                raise ValueError
-            info = book.stat()
-            if info.st_size != packed['bytes'] or info.st_mtime_ns != packed['mtime_ns']:
-                raise ValueError
-            # Series ordering belongs to the catalogue. Only actual page bookmarks
-            # establish manga coverage, even if the book title is a number.
-            ordinal = packed.get('number')
-            if ordinal is not None and (not packed['series'] or type(ordinal) not in (int, float)
-                                        or not math.isfinite(ordinal) or ordinal < 0):
-                raise ValueError('Invalid EPUB series number')
-            entries = [b[0] for b in packed.get('bookmarks', [])]
-            include(packed['series'] or packed['title'], book, entries or ['正文'])
-            packed_numbers[book] = ordinal
-            if isinstance(packed.get('title'), str) and packed['title'].strip():
-                packed_titles[book] = packed['title']
-            if not entries:
-                documents.add(book)
+            include(series_name, book, entries or ['正文'])
         except bad_record:
-            warnings.append(str(receipt))
+            warnings.append(str(book))
+            continue
+        packed_numbers[book] = ordinal
+        packed_titles[book] = title
+        if not entries:
+            documents.add(book)
 
     # Older books predate the task receipts. Keep their coverage explicitly approximate.
     for file in sorted(ready.glob('*/*/*.mobi')):
@@ -294,6 +336,7 @@ def collect(root):
                 if not exact:
                     record['inferred'].add(unit)
     for record in series.values():
+        record['documents'] = record['files'] & documents
         record['document_only'] = record['files'] <= documents
         record['packed_numbers'] = {f: packed_numbers[f] for f in record['files'] if f in packed_numbers}
         record['packed_titles'] = {f: packed_titles[f] for f in record['files'] if f in packed_titles}

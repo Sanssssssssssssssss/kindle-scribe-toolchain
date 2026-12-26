@@ -136,13 +136,13 @@ def collect(root: Path, *, title=None, hashes=False, progress=None, classified=N
     rows = [(_describe(path, ready, info, shelf), info) for path, info in entries]
     # Compare directory names separately so EPUB 2 precedes EPUB 2.5 and EPUB 10.
     rows.sort(key=lambda pair: [natural_key(part) for part in pair[0]['relative_path'].split('/')])
-    exact = query and any(coverage.identity(row['title']) == query for row, _ in rows)
     files, physical, content = [], {}, {}
     duplicate_hashes = set()
     unique_bytes = duplicate_bytes = 0
     if query:
-        rows = [(r, info) for r, info in rows if query in coverage.identity(r['title'])
-                and (not exact or query == coverage.identity(r['title']))]
+        selected = coverage.select_paths(title, ((Path(r['path']), r['title'], r.get('book_title'))
+                                                  for r, _ in rows))
+        rows = [(r, info) for r, info in rows if Path(r['path']) in selected]
     for i, (row, info) in enumerate(rows, 1):
         if hashes and progress:
             progress(i, len(rows))
@@ -229,7 +229,7 @@ def main(argv):
         for row in result.get('files', []):
             label = {True: '已列出', False: '未列出', None: '待核对'}[row['indexed']]
             extra = '硬链接' if 'hardlink_of' in row else '同内容' if 'duplicate_of' in row else ''
-            print(label, row['title'], row['edition'], row['relative_path'], extra)
+            print(label, row['title'], row.get('book_title', ''), row['edition'], row['relative_path'], extra)
         for warning in result.get('warnings', []):
             print('!', warning)
     else:
