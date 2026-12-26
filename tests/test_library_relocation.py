@@ -22,7 +22,7 @@ def put(path, data):
 
 class LibraryRelocation(unittest.TestCase):
     def setUp(self):
-        base = Path(self.enterContext(TemporaryDirectory()))
+        base = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.old, self.new = base / 'old', base / '新书库'
         self.enterContext(patch.object(paths, 'ROOT', self.new))
         self.enterContext(patch.object(paths, 'LIBRARY_ROOTS', (self.old,)))
