@@ -40,8 +40,18 @@ python -X utf8 scripts/accept.py run --suite --native --work ".preview/native ga
 - `--suite` 还运行单元与集成用例，核对插件身份、技能引用和依赖固定版本。诊断保存在工作目录下的 `unit.log` 与 `plugin.log`。
 - `tests/test_updates.py` 用隔离目录和模拟书目检查追更。重复查询应保留未补卷话，目录失败应保留上次成功基准，停查的作品应跳过联网。真实书库按[查更新说明](../skills/kindle-scribe/references/updates.md)核对范围和未决项。
 - `--native` 使用已装的 KCC、KindleGen、Calibre 和 KindleUnpack。用 6 张自制页检查自然排序、封面、作者、方向与重跑摘要。第二组超预算样本按书脊顺序独立拆图核对。
-- `--native` 还会运行 `scripts/smoke_calibre.py`。它在独立书库用自制 CBZ 和文本打包 EPUB，核对页图、正文、封面、作者、目录、原件摘要和书架链接。缺页、目标冲突及同大小同时间的单字节损坏都必须被拦截。
+- `--native` 还会运行 `scripts/smoke_calibre.py`。它在独立书库用自制 CBZ 和文本打包 EPUB，核对页图、正文、封面、作者、目录、原件摘要和书架链接。新进程还要按单册原题查找，核对库存、书架、盘点和目录预览指向同一本书。缺页、目标冲突及同大小同时间的单字节损坏都必须被拦截。
 - 发布检查先用 skill-creator 的 `quick_validate.py` 校验 `skills/kindle-scribe`，再从干净提交运行 `python scripts/build_release.py --output .preview/release`。解压后独立安装桌面依赖并运行验收。依赖位置可用 `KINDLETOOL_TOOLS` 指定。
+
+## 独立复审
+
+在仓库里说“请 kindle_reviewer 审核这次改动，修完再复审”。主代理给出用户目标和待验版本，审查员用隔离书库从头执行。角色见 [kindle_reviewer](../.codex/agents/kindle-reviewer.toml)，配置依据 [Codex 子代理文档](https://developers.openai.com/codex/subagents/)。未加载项目角色时，给独立子代理同一份说明。
+
+1. 记录提交和工作树范围。用自制样本从用户入口走到成品，再从新进程查找。打包示例可用同一系列的第 0、1 册，原题含冒号。独立核对文件、册号、链接、旧版本和权限。
+2. 触发一次有实际后果的失败，照提示恢复。报告 `BLOCKED` 时附复现步骤、期望值和实测值。证据不全用 `INCONCLUSIVE`，写明缺口。
+3. 主代理修复后交回原场景和边界用例。审查员逐项核销后给出 `PASS` 和覆盖范围。推送前核对提交与已验代码，相关代码变化需复审。CI 继续执行可重复的自动检查。
+
+本次复审发现，同名独立版会遮住《月海》系列中的《晨风》。分别用 `晨风`、`晨风.epub` 和 `《晨风》` 查询，库存、书架、盘点与目录预览均应保留两本并排除《晨风续》。见 [查询回归用例](../tests/test_overview.py) 和 [目录预检用例](../tests/test_index_preflight.py)。
 
 ## 换一个 agent 试用
 
@@ -58,7 +68,7 @@ python scripts/accept.py grade --work ".preview/forward"
 
 运行 `python scripts/benchmark_library.py --books 240 --additions 3`。脚本在独立临时目录生成 240 份文本，先建库和复用一次，再逐次添加一本。每次核对全部链接，结束时复查旧数据库摘要。需要 Calibre。
 
-同机使用相同脚本对照 3.5.2 和本轮增量实现。下表记录单轮耗时，单位为秒。首建包含 Calibre 启动时间。模拟文本无法代表大部头 PDF 或外接盘的读取速度。
+同机使用相同脚本对照 3.5.2 和 3.5.3 的增量实现。下表记录单轮耗时，单位为秒。首建包含 Calibre 启动时间。模拟文本无法代表大部头 PDF 或外接盘的读取速度。
 
 | 实现 | 首建 | 库存不变 | 三次各加一本 | 加书中位数 |
 | --- | ---: | ---: | --- | ---: |
@@ -67,4 +77,4 @@ python scripts/accept.py grade --work ".preview/forward"
 
 两轮都核对了最终 243 个链接和 4 个目录快照。增量刷新分别沿用 240、241、242 条记录。首建和库存不变两项在这轮略慢。
 
-[3.5.3 验收记录](verification-v3.5.json)包含 157 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。
+[3.5.4 验收记录](verification-v3.5.json)包含 161 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。

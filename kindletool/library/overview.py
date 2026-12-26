@@ -9,7 +9,8 @@ import sys
 
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.library import coverage, updates
-from kindletool.library.reading import FINISHED_WANTS
+from kindletool.library.catalog import natural_key
+from kindletool.library.reading import FINISHED_WANTS, title_key
 from kindletool.library.update_view import describe, STATES
 from kindletool.paths import ROOT
 from kindletool.tasks.errors import Problem, classify, enrich
@@ -104,19 +105,24 @@ def _tasks(root, store, warnings, matches):
     return pending, pages
 
 
-def _row(item, pages, update, warnings):
-    files, size = [], 0
-    for path in sorted(item['files']):
+def _row(item, selected, pages, update, warnings):
+    files, size, books = [], 0, []
+    for path in sorted(selected, key=lambda p: [natural_key(part) for part in p.parts]):
         try:
             if path.suffix.lower() not in {'.mobi', '.pdf', '.epub'}:
                 raise ValueError
             size += path.stat().st_size
             files.append(str(path))
+            if path in item['packed_titles']:
+                books.append(dict(file=str(path), title=item['packed_titles'][path],
+                                  number=item['packed_numbers'][path], document=path in item['documents']))
         except (ValueError, OSError):
             warnings.append(str(path))
     ends = {unit: max(points, key=Decimal) for unit, points in item['units'].items() if points}
-    return dict(title=item['title'], local=ends, inferred=sorted(item['inferred']),
-                files=files, bytes=size, reading_pages=pages, update=update)
+    complete = selected == item['files']
+    return dict(title=item['title'], local=ends if complete else {},
+                inferred=sorted(item['inferred']) if complete else [],
+                files=files, books=books, bytes=size, reading_pages=pages if complete else [], update=update)
 
 
 def build(root, store, title=None, refreshed=None):
@@ -137,17 +143,30 @@ def build(root, store, title=None, refreshed=None):
     except Problem:
         bindings, reports = {}, {}
         warnings.append(str(source / 'bindings.json'))
+    selection = coverage.matching_files(local, title) if title else None
+    book_keys = {title_key(name) for item in local.values() for path, name in item['packed_titles'].items()
+                 if selection is None or path in selection}
+    exact = keyword in local or keyword in book_keys
+
     def matches(key):
-        return keyword == key if keyword in local else keyword in key
+        return keyword == key if exact else keyword in key
 
     tasks, pages = _tasks(root, store, warnings, matches)
-    queue = [q for q in _queue(reading, warnings) if matches(coverage.identity(q['title']))]
+    queue = []
+    for q in _queue(reading, warnings):
+        packed = title_key(q['title']) in book_keys
+        if matches(coverage.identity(q['title'])) or packed:
+            if packed and q['kind'] == 'want' and q['status'] == 'waiting_for_source':
+                q['local_candidate'] = True
+            queue.append(q)
     series = []
     for key, item in local.items():
-        if not matches(key):
+        selected = item['files'] if selection is None else item['files'] & selection
+        if not selected:
             continue
-        update = _update(item, bindings.get(key, {}), reports.get(key), warnings)
-        row = _row(item, pages.get(key, []), update, warnings)
+        update = (_update(item, bindings.get(key, {}), reports.get(key), warnings)
+                  if selected - item['documents'] else {'state': 'document'})
+        row = _row(item, selected, pages.get(key, []), update, warnings)
         if row['files']:
             series.append(row)
     series.sort(key=lambda row: (not row['reading_pages'], row['update']['state'] not in ('updates', 'gaps'),
@@ -194,7 +213,7 @@ def main(argv):
     from kindletool.library.shelf_view import display
     parser = updates.Parser(prog='kindle.py library overview', description='汇总本机分册、任务、阅读队列和查新记录。',
                             allow_abbrev=False)
-    parser.add_argument('--title', help='筛选系列，优先完整书名')
+    parser.add_argument('--title', help='按系列名、单册原题或文件名筛选')
     parser.add_argument('--details', action='store_true', help='在 JSON 中列出每套书与文件')
     parser.add_argument('--refresh', action='store_true', help='先主动联网查一次目录')
     parser.add_argument('--open', action='store_true', help='用默认浏览器打开离线报告')
@@ -227,6 +246,9 @@ def main(argv):
     elif 'counts' in data:
         n = data['counts']
         data['reply'] = f"书架已整理 {n['series']} 套、{n['files']} 册，未完成任务 {n['pending_tasks']} 个。"
+        candidates = sum(bool(q.get('local_candidate')) for q in data['queue'])
+        if candidates:
+            data['reply'] += f'想读队列中有 {candidates} 项已有同名 EPUB，请先核对版本。'
         if data['state'] == 'partial':
             notices = [w for w in data['warnings'] if not w.startswith('请手动打开 ')]
             data.update(updates.partial_feedback(n['updates'] if data['refreshed'] else {}, notices,

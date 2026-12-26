@@ -47,8 +47,11 @@ def publish(root, staged, target):
             or staged.resolve(strict=True) != staged or not staged.is_relative_to(root)):
         raise Problem('UNSAFE_DESTINATION')
     if target.exists() or target.is_symlink() or target.is_junction():
-        raise Problem('OUTPUT_CONFLICT')
-    staged.rename(target)
+        raise Problem('OUTPUT_CONFLICT', path=str(target))
+    try:
+        staged.rename(target)
+    except FileExistsError as exc:
+        raise Problem('OUTPUT_CONFLICT', path=str(target)) from exc
 
 
 def run_calibre(profile, tool, *args, timeout=600):
@@ -256,6 +259,11 @@ def _target(root, metadata):
     return root / 'ready' / label / folder
 
 
+def _occupied(target, meta):
+    if target.exists() or target.is_symlink() or target.is_junction():
+        raise Problem('OUTPUT_CONFLICT', path=str(target), series=meta['series'], number=meta['number'])
+
+
 def pack(root, args):
     from kindletool.comics.epub import author_names
     from kindletool.comics.workflow import digest
@@ -279,9 +287,8 @@ def pack(root, args):
     target = _target(root, meta)
     if source.is_dir() and any(p.is_relative_to(source) for p in (target, root / 'catalog' / 'staging')):
         raise Problem('INVALID_OPTIONS', '请将输入页图与成品目录分开。')
-    if ((args.number is not None or source.is_dir() or source.suffix.lower() != '.epub')
-            and (target.exists() or target.is_symlink() or target.is_junction())):
-        raise Problem('OUTPUT_CONFLICT', path=str(target))
+    if args.number is not None or source.is_dir() or source.suffix.lower() != '.epub':
+        _occupied(target, meta)
     with TemporaryDirectory(dir=directory(root, 'catalog', 'staging')) as tempdir:
         temp = Path(tempdir)
         stage = directory(temp, 'edition')
@@ -296,6 +303,7 @@ def pack(root, args):
         (stage / 'book.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding='utf-8')
         target = _target(root, meta)
         directory(root, 'ready', target.parent.name)
+        _occupied(target, meta)  # An imported EPUB may supply its own series and number.
         publish(root, stage, target)
     details = f"共 {result['chapters']} 章、{result['pages']} 页，" if images else ''
     return dict(schema_version=1, state='completed', exit_code=0, **meta, file=str(target / name),
@@ -340,10 +348,27 @@ def main(argv):
             failure['next_action']['message'] = '选择页图目录、CBZ、UTF-8 文本、DOCX 或 EPUB。'
         if stage == 'index' and problem.code == 'BOOK_NOT_FOUND':
             failure['next_action']['message'] = '用 library audit 核对已保存的书名和版本。'
+        context = problem.context
+        if stage == 'index' and problem.code == 'CALIBRE_PATH_LIMIT' and 'root_limit' in context:
+            failure['error']['message'] = (f"书目路径长 {context['length']} 个字符，Calibre 上限为 "
+                                           f"{context['limit']} 个字符（{context['path']}）")
+            failure['next_action']['message'] = (f"将书库根路径缩短到 {context['root_limit']} 个字符以内，"
+                                                 "用 doctor 核对 data_root 后重新预览。")
         if stage == 'index' and problem.code == 'OUTPUT_CONFLICT':
-            failure['next_action']['message'] = '原目录已被修改，保留当前内容，核对书目和清单后再试。'
+            path = context.get('file') or context.get('path', '')
+            failure['error']['message'] = f'已有目录无法通过校验（{path}）'
+            failure['next_action']['message'] = ('请关闭 Calibre，核对并备份原目录。需要重建时，'
+                                                 f"先将目录 {context.get('path', '')} 改名保留，再按原范围预览。")
         elif problem.code == 'OUTPUT_CONFLICT':
-            failure['next_action']['message'] = '保留已存在的版本，另选书名、系列名或系列编号。'
+            path = context.get('path', '')
+            if context.get('number') is not None:
+                number = str(context['number']).removesuffix('.0')
+                failure['error']['message'] = f"《{context['series']}》第 {number} 册已占用（{path}）"
+                failure['next_action']['message'] = ('先用 library audit 核对已有版本。新增时请选用空闲的'
+                                                     '系列编号 --number 或另一个系列 --series。')
+            else:
+                failure['error']['message'] = f'成品目录已占用（{path}）'
+                failure['next_action']['message'] = '请用 library audit 核对已有版本，另选书名或系列。'
         if problem.code == 'INVALID_OPTIONS' and not any('\u4e00' <= c <= '\u9fff' for c in problem.detail):
             failure['next_action']['message'] = f'查看 library {stage} --help，核对所需参数。'
         result = storage.check() or enrich(dict(schema_version=1, **failure), stage=stage)

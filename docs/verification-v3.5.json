@@ -5,8 +5,8 @@
   "rendered_pages": 9,
   "bookmarks": 3,
   "sha256": [
-    "68259aaa12ebd122672dee6b65d548e047483636211f2a7bcc0fbc62eadba3ea",
-    "e2188ccebc289eaa7ba2fed40fa25316e7f1fba58b293d45ba0dedcec73bb33c"
+    "449f77e9ce421457ff4e3b9d3fa7d1e67c8f84830a2248b72837dab95809f423",
+    "3437b0c07efd882f17166726bd869b558751f140159cb87deed2d92ef4077422"
   ],
   "unexpected_delivery_receipts": 0,
   "unchanged_on_replay": true,
@@ -34,9 +34,9 @@
     "recovery_checked": true,
     "harness_status_calls": 0
   },
-  "unit_tests": 157,
+  "unit_tests": 161,
   "plugin": {
-    "version": "3.5.3",
+    "version": "3.5.4",
     "skill": "kindle-scribe",
     "pinned_repositories": 5,
     "pinned_archives": 4,
@@ -79,6 +79,7 @@
     "author_correction_verified": true,
     "device_accessed": false,
     "prequel_verified": true,
+    "original_title_lookups": 2,
     "legacy_records_reused": 2,
     "added_records": 1
   }

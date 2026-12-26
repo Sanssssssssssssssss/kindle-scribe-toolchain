@@ -54,6 +54,67 @@ class LibraryOverview(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertNotIn('1984', str(calls))
 
+    def test_standalone_book_does_not_hide_a_series_volume_with_the_same_title(self):
+        from types import SimpleNamespace
+        from kindletool.library import audit, index
+        from kindletool.library.reading import ReadingQueue
+
+        books = []
+        for title, series in [('晨风', '月海'), ('晨风', ''), ('晨风续', '')]:
+            folder = 'EPUB 1' if series else 'EPUB'
+            book = self.root / 'ready' / (series or title) / folder / (title + '.epub')
+            book.parent.mkdir(parents=True)
+            book.write_bytes(b'fixture')
+            write_json(book.parent / 'book.json', dict(
+                title=title, series=series, number=1 if series else None, filename=book.name,
+                state='verified', bytes=book.stat().st_size, mtime_ns=book.stat().st_mtime_ns))
+            books.append(str(book))
+        queue = ReadingQueue(self.root, self.reading, None, None, None)
+        for query in ('晨风', '晨风.epub', '《晨风》'):
+            found = queue.find(SimpleNamespace(title=query, series=False))
+            self.assertCountEqual(found['local'], books[:2])
+            self.assertEqual(found['local_count'], 2)
+            self.assertEqual(found['matched'], 0)
+            rows = overview(self.root, query)['series']
+            self.assertCountEqual([f for row in rows for f in row['files']], books[:2])
+            self.assertCountEqual([r['path'] for r in audit.collect(self.root, title=query)['files']], books[:2])
+            self.assertEqual(index._inventory(self.root, query)[0]['counts']['files'], 2)
+        self.assertEqual(overview(self.root, '月海')['series'][0]['files'], books[:1])
+
+    def test_matching_books_in_a_mixed_series_preserve_order_and_the_local_hold(self):
+        title = '夜航:零/前传'
+        state = self.reading / 'state.json'
+        write_json(state, {'want': [dict(title=title, status='waiting_for_source', delivery='local_only')]})
+        before = state.read_bytes()
+        for number in (10, 2, 0):
+            name = '夜航 零 前传' + ('续' if number == 10 else '')
+            path = self.root / f'ready/星港/EPUB {number}/{name}.epub'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'fixture')
+            write_json(path.parent / 'book.json', dict(
+                title=title + ('续' if number == 10 else ''), series='星港', number=number,
+                filename=path.name, state='verified', bytes=path.stat().st_size, mtime_ns=path.stat().st_mtime_ns))
+        full = overview(self.root, '星港')
+        self.assertEqual(full['counts']['files'], 4)
+        html = Path(full['report']).read_text(encoding='utf-8')
+        self.assertRegex(html, r'data-name="[^"]*夜航:零/前传')
+        self.assertRegex(html, r'data-modes="[^"]*document')
+        self.assertLess(html.index('第 0 册 · ' + title, html.index('<details>')),
+                        html.index('第 2 册 · ' + title, html.index('<details>')))
+        self.assertIn('本机已有同名 EPUB', html)
+        self.assertNotIn('等素材', html)
+        with patch('kindletool.library.updates.catalog', side_effect=AssertionError('document lookup')):
+            selected = overview(self.root, title, refresh=True)
+        self.assertEqual(selected['counts']['updates'], {'document': 1})
+        self.assertEqual([b['number'] for b in selected['series'][0]['books']], [0, 2])
+        self.assertTrue(selected['queue'][0]['local_candidate'] and selected['queue'][0]['local_only'])
+        self.assertEqual(state.read_bytes(), before)
+        self.assertEqual(overview(self.root, '夜航 零 前传.epub')['counts']['files'], 2)
+        path.write_bytes(b'changed receipt')
+        damaged = overview(self.root, title)
+        self.assertEqual(damaged['counts']['files'], 1)
+        self.assertEqual(damaged['exit_code'], 2)
+
     def test_refresh_pending_is_reconciled_against_real_local_coverage(self):
         with patch('kindletool.library.updates.catalog', side_effect=self.catalog):
             result = overview(self.root, refresh=True)
