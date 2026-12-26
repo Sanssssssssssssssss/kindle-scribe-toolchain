@@ -25,6 +25,8 @@ class Issue(NamedTuple):
 
 
 ISSUES = {
+    'AUTHOR_RECORD_INVALID': Issue('blocked', 'agent', 'check_authors', 'library', 'after_fix',
+        '书目作者记录格式有误', '核对 catalog/calibre/authors.json 的版本、路径、大小、时间戳和作者列表。'),
     'CALIBRE_PATH_LIMIT': Issue('blocked', 'user', 'shorten_path', 'storage', 'after_fix',
         'Calibre 书库路径太长', '选用较短的书库路径，保留当前目录和原书。'),
     'CALIBRE_FAILED': Issue('failed', 'agent', 'check_calibre', 'environment', 'after_fix',

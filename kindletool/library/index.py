@@ -4,6 +4,7 @@ from html import escape
 import json
 import os
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
@@ -12,12 +13,37 @@ from .audit import collect
 from .organize import available, directory, publish, run_calibre
 
 
+def _saved_authors(root, rows):
+    """Apply local catalogue corrections only to exactly matching file revisions."""
+    path = root / 'catalog' / 'calibre' / 'authors.json'
+    if path.is_symlink() or path.resolve() != path:
+        raise Problem('UNSAFE_DESTINATION')
+    if not path.exists():
+        return
+    try:
+        saved = json.loads(path.read_text(encoding='utf-8-sig'))
+        if saved['schema_version'] != 1 or not isinstance(saved['files'], dict):
+            raise ValueError
+        for row in rows:
+            item = saved['files'].get(row['relative_path'])
+            if item is None or (item['size'], item['mtime_ns']) != (row['size'], row['mtime_ns']):
+                continue
+            names = item['authors']
+            if not isinstance(names, list) or not names or not all(
+                    isinstance(n, str) and n.strip() and not any(ord(c) < 32 for c in n) for n in names):
+                raise ValueError
+            row['authors'] = names
+    except (KeyError, ValueError, TypeError) as exc:
+        raise Problem('AUTHOR_RECORD_INVALID') from exc
+
+
 def _inventory(root, title):
     audit = collect(root, title=title)
     if audit['state'] != 'completed' or audit['warnings']:
         raise Problem('LIBRARY_CHANGED', reason='incomplete_audit', warnings=len(audit['warnings']))
     if not audit['files']:
         raise Problem('BOOK_NOT_FOUND')
+    _saved_authors(root, audit['files'])
     for row in audit['files']:
         row['key'] = sha256(row['relative_path'].encode()).hexdigest()
     payload = json.dumps(audit['files'], ensure_ascii=False, sort_keys=True)
@@ -33,7 +59,7 @@ def _request(rows):
         pymupdf = None
     if pymupdf:
         for row in rows:
-            if row['format'] != 'pdf':
+            if row['format'] != 'pdf' or 'authors' in row:
                 continue
             path = Path(row['path'])
             if path.is_symlink() or path.resolve() != path:
@@ -133,6 +159,7 @@ def organize(root, title=None, apply=False):
     available()
     audit, fingerprint = _inventory(root, title)
     rows, counts = audit['files'], audit['counts']
+    counts['saved_authors'] = sum('authors' in row for row in rows)
     summary = f"{counts['series']} 部作品、{len(rows)} 个文件，含 {counts['unindexed']} 个书架未列出的版本"
     result = dict(schema_version=1, state='planned', exit_code=0, counts=counts,
                   fingerprint=fingerprint, reply=f'{summary}。可用 --apply 生成独立书目和网页。')
@@ -145,13 +172,14 @@ def organize(root, title=None, apply=False):
     if reused:
         unknown = _reuse(target, fingerprint)
     else:
-        # Keep Calibre's working path shorter than the published library path.
-        with TemporaryDirectory(prefix='kt', dir=root) as td:
-            temp = Path(td)
-            stage = directory(temp, 'new')
+        # Avoid thousands of synchronous database journal writes on a removable disk.
+        # Only the new metadata database is staged locally. Commit on the library volume.
+        with TemporaryDirectory(prefix='kt') as local, TemporaryDirectory(dir=target.parent) as td:
+            temp = Path(local).resolve()
+            stage = directory(Path(td), 'new')
             request = temp / 'books.json'
             request.write_text(_request(rows), encoding='utf-8')
-            library = stage / 'db'
+            library = temp / 'db'
             run_calibre(temp / 'profile', 'calibre-debug', '-e', Path(__file__).with_name('calibre_index.py'),
                         '--', request, library, timeout=1800)
             if not (library / 'metadata.db').is_file():
@@ -160,11 +188,18 @@ def organize(root, title=None, apply=False):
                                'identifiers,formats,series,series_index,tags,authors,comments',
                                '--for-machine', f'--with-library={library}')
             records = _check(rows, data)
+            source_db = library / 'metadata.db'
+            digest = _digest(source_db)
+            destination = stage / 'db'
+            shutil.copytree(library, destination, symlinks=True)
+            if (any(f.is_symlink() or f.is_junction() for f in destination.rglob('*'))
+                    or _digest(destination / 'metadata.db') != digest):
+                raise Problem('VERIFY_FAILED', reason='database_copy')
             unknown = sum('作者待核对' in r['tags'] for r in records.values())
             page = stage / 'index.html'
             page.write_text(_html(rows, counts, records), encoding='utf-8')
             info = dict(schema_version=1, fingerprint=fingerprint, counts=counts, unknown_authors=unknown,
-                        html=_digest(page), database=_digest(library / 'metadata.db'))
+                        html=_digest(page), database=digest)
             (stage / 'manifest.json').write_text(json.dumps(info, indent=2), encoding='utf-8')
             available()
             if _inventory(root, title)[1] != fingerprint:

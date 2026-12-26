@@ -131,4 +131,6 @@ python $cli library pack --input $pages --title 'Starport' --author 'Lin Zhou' -
 
 For a page folder or CBZ, the first image becomes the cover and page order stays intact. Reading direction defaults to `ltr` and also accepts `rtl`. Omit `--direction ltr` to convert UTF-8 TXT or DOCX, or update metadata in a copy of an EPUB. After Calibre reads back the metadata, the book and receipt go into a new directory under `ready/`. An existing destination stops the operation. EPUB imports check local resources and spine references and retain embedded series data when no series is supplied. Run `library overview` to link the shelf to a matching full catalogue.
 
+Save reviewed authors in `catalog/calibre/authors.json` under the data root. For example, use `{"schema_version":1,"files":{"Starport/EPUB/Starport.epub":{"size":12345,"mtime_ns":123456789,"authors":["Lin Zhou"]}}}`. Replace the example with the actual `relative_path`, `size` and `mtime_ns` returned by `library audit`. Only matching revisions use saved authors. Rerun `library index --apply` and check `counts.saved_authors`. The new catalogue preserves earlier snapshots and original books.
+
 Stock Scribe firmware cannot open EPUBs copied directly over USB. For a requested Scribe comic, use the original page images with `task run --format native`.

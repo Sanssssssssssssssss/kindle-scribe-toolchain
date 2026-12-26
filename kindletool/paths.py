@@ -27,7 +27,7 @@ _settings = settings()
 ROOT = Path(os.environ.get('KINDLETOOL_HOME') or os.environ.get('KINDLETOOL_ROOT')
             or _settings.get('data_root') or CODE_ROOT).expanduser().resolve()
 TOOLS = location('KINDLETOOL_TOOLS', 'tools_root', ROOT / '.tools')
-VERSION = '3.5.0'
+VERSION = '3.5.1'
 SITE = os.environ.get('KINDLETOOL_SITE') or _settings.get('amazon_site', 'uk')
 
 # Rebase only the persisted library, never executables, user input outside the

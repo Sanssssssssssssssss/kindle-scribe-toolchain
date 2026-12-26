@@ -78,6 +78,24 @@ class OrganizeTests(unittest.TestCase):
         self.assertFalse((self.root / 'ready').exists())
         self.assertFalse(list((self.root / 'catalog/staging').iterdir()))
 
+    def test_author_entry_is_bound_to_the_approved_file_revision(self):
+        import json
+        book = self.root / 'ready' / '星港.pdf'
+        book.parent.mkdir()
+        book.write_bytes(b'original')
+        path = self.root / 'catalog/calibre/authors.json'
+        path.parent.mkdir(parents=True)
+        entry = dict(size=book.stat().st_size, mtime_ns=book.stat().st_mtime_ns, authors=['林舟'])
+        path.write_text(json.dumps(dict(schema_version=1, files={book.name: entry})))
+        self.assertEqual(index.organize(self.root)['counts']['saved_authors'], 1)
+        book.write_bytes(b'different version')
+        self.assertEqual(index.organize(self.root)['counts']['saved_authors'], 0)
+        path.write_text('{')
+        with self.assertRaises(Problem) as error:
+            index.organize(self.root, apply=True)
+        self.assertEqual(error.exception.code, 'AUTHOR_RECORD_INVALID')
+        self.assertFalse(list(self.root.rglob('metadata.db')))
+
     def test_file_change_during_index_blocks_publication(self):
         ready = self.root / 'ready'
         ready.mkdir()

@@ -15,7 +15,7 @@
 
 - `python $cli library audit` 以 `ready/` 实存文件核对书架，可加 `--title '星港'`。先看 `counts` 和 `warnings`，再看 `files[].indexed`。仅需比对内容时加 `--hashes`。漏列、硬链接和相同内容均不能作为删除依据。
 - `python $cli library protect` 快检路径、大小和修改时间。加 `--deep` 重算全库 SHA-256。核对库存后用 `--create` 完整读取并建档。日常加书后用 `--append` 快检原书并仅对新增文件计算摘要。旧书缺失或内容改变时保留原基线并核对备份。校验清单不含书籍内容。
-- `python $cli library index --title '星港'` 预览单部作品，省略 `--title` 看全库。确认需要建目录才加 `--apply`。交付 `catalog/calibre/` 下新建的独立 Calibre 书目库和 HTML。每个文件一条原书链接，改名、移动或更换盘符后重新生成。
+- `python $cli library index --title '星港'` 预览单部作品，省略 `--title` 看全库。确认需要建目录才加 `--apply`。交付 `catalog/calibre/` 下新建的独立 Calibre 书目库和 HTML。每个文件一条原书链接，改名、移动或更换盘符后重新生成。作者校对见[书目记录](../../../docs/guide.md#6-书库保护与-calibre)。使用 `library audit` 的相对路径、大小和修改时间绑定本次核对的文件，更新后复查 `counts.saved_authors`。
 - `python $cli library pack --input $pages --title '星港' --author '林舟' --series '群星' --number 1` 生成本机 EPUB。系列和编号可省略，编号需要系列名。页图目录和 CBZ 保留原页序、首图作封面，可选 `--direction ltr`（默认）或 `rtl`。UTF-8 TXT、DOCX 转换和 EPUB 副本改书目信息时省略方向。检查 `file`、`receipt` 和 `calibre_verified`，遇到 `OUTPUT_CONFLICT` 保留原成品。用户同时要求整理入库时，先确认 `protect` 的差异只包含本次新增成品。已有基线用 `protect --append`，再用 `index --apply` 和 `overview` 更新目录和入口。没有基线时先核对全库。明确要求 Scribe 漫画时用原页图走 [task 原生分册](tasks.md)。
 
 ## 阅读操作

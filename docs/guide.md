@@ -121,6 +121,8 @@ python $cli library storage --attach $target --init
 
 安装 Calibre 后，生成的每版独立书目库和 HTML 都放在 `catalog/calibre/`。按作品、版本、格式查找，每个文件有一条原书链接。移动、改名或换盘符后要重新生成。运行 `library overview` 可在书架上打开匹配当前全库的版本目录。目录只存书目信息和链接，默认 Calibre 库保持原样。无需复制个人书库或上传到 Amazon。
 
+需要校对作者时，在书库的 `catalog/calibre/authors.json` 保存 `{"schema_version":1,"files":{"星港/EPUB/星港.epub":{"size":12345,"mtime_ns":123456789,"authors":["林舟"]}}}`。用 `library audit` 中的 `relative_path`、`size`、`mtime_ns` 替换示例。文件版本吻合才采用记录。重新运行 `library index --apply`，核对 `counts.saved_authors`。更新会生成独立目录，旧目录和书籍原文均保留。
+
 **本机打包 EPUB**。沿用第 2 节的 `$pages`，可省略系列和编号。指定编号时需提供系列名。
 
 ```powershell

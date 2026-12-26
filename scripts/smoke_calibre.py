@@ -87,6 +87,17 @@ def check_index(call, data, books):
             in Path(overview['report']).read_text(encoding='utf-8'), 'Shelf did not link to the catalogue')
     repeated = call('index', '--apply')
     require(repeated['reused'] and repeated['library'] == first['library'], 'Index was not reused')
+    old_hash = signature(library / 'metadata.db')
+    book = next(iter(books))
+    entry = dict(size=book.stat().st_size, mtime_ns=book.stat().st_mtime_ns, authors=['林舟', '江南'])
+    authors = data / 'catalog/calibre/authors.json'
+    authors.write_text(json.dumps(dict(schema_version=1, files={
+        book.relative_to(data / 'ready').as_posix(): entry})), encoding='utf-8')
+    changed = call('index', '--apply')
+    require(not changed['reused'] and changed['counts']['saved_authors'] == 1
+            and changed['library'] != first['library'] and signature(library / 'metadata.db') == old_hash
+            and '江南' in Path(changed['report']).read_text(encoding='utf-8')
+            and '江南' not in report.read_text(encoding='utf-8'), 'Changing one author altered the prior catalogue')
 
 
 def run(work, data):
@@ -145,7 +156,7 @@ def run(work, data):
             'Verification or indexing modified the fixture')
     return dict(state='passed', epub_books=2, comic_pages=9, chapter_links=3, cover_and_authors_verified=True,
                 conflict_blocked=True, missing_page_blocked=True, baseline_damage_detected=True, catalogue_reused=True, catalogue_links=2,
-                sources_unchanged=True, device_accessed=False)
+                sources_unchanged=True, author_correction_verified=True, device_accessed=False)
 
 
 if __name__ == '__main__':
