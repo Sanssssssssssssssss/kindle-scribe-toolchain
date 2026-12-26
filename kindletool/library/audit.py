@@ -49,7 +49,7 @@ def _walk(ready, warnings):
             warnings.append(f'无法扫描目录 {folder}')
 
 
-def _shelf(root, warnings):
+def _shelf(root, warnings, classified=None):
     # The legacy classifier also globs ready. Never invoke it on a tree with
     # uninspected paths or directory links.
     if warnings:
@@ -66,12 +66,12 @@ def _shelf(root, warnings):
             warnings.append(f'无法读取 {path}')
             return None
     try:
-        series, problems = coverage.collect(root)
+        series, problems = coverage.collect(root) if classified is None else classified
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         warnings.append('无法核对书架记录。')
         return None
     warnings.extend(problems)
-    return {file: record['title'] for record in series.values() for file in record['files']}
+    return {file: record for record in series.values() for file in record['files']}
 
 
 def _describe(path, ready, info, shelf):
@@ -79,14 +79,16 @@ def _describe(path, ready, info, shelf):
     numbered = VOLUME.fullmatch(path.stem)
     parent = relative.parts[0] if len(relative.parts) > 1 else ''
     label = parent or (numbered and numbered['title']) or path.stem
-    title = (shelf or {}).get(path) or coverage.EDITION.sub('', label) or label
+    record = shelf.get(path) if shelf else None
+    title = record['title'] if record else coverage.EDITION.sub('', label) or label
     suffix = coverage.EDITION.search(label)
     edition = ([suffix[0].strip()[1:-1]] if suffix else []) + list(relative.parts[1:-1])
     volume = int(numbered['number']) if numbered else None
-    if (path.suffix.lower() == '.epub' and shelf and path in shelf
-            and re.fullmatch(r'EPUB \d+(?:\.\d+)?', path.parent.name)):
-        volume = float(path.parent.name[5:])
+    if record and path in record['packed_numbers']:
+        volume = record['packed_numbers'][path]
+    original = record['packed_titles'].get(path) if record else None
     return dict(path=str(path), relative_path=relative.as_posix(), title=title,
+                **({'book_title': original} if original and original != path.stem else {}),
                 edition=' / '.join(edition) or '未标版本', format=path.suffix[1:].lower(),
                 volume=volume,
                 size=info.st_size, mtime_ns=info.st_mtime_ns,
@@ -116,7 +118,7 @@ def hash_progress(position, total):
         print(f'[{position}/{total}] 正在核对 SHA-256', file=sys.stderr, flush=True)
 
 
-def collect(root: Path, *, title=None, hashes=False, progress=None):
+def collect(root: Path, *, title=None, hashes=False, progress=None, classified=None):
     """Inspect the shelf without writing an index, launching Calibre or opening a reader."""
     query = coverage.identity(title) if title is not None else ''
     if title is not None and not query:
@@ -130,7 +132,7 @@ def collect(root: Path, *, title=None, hashes=False, progress=None):
     ready = root / 'ready'
     entries = list(_walk(ready, warnings))
     files_complete = not warnings
-    shelf = _shelf(root, warnings)
+    shelf = _shelf(root, warnings, classified)
     rows = [(_describe(path, ready, info, shelf), info) for path, info in entries]
     # Compare directory names separately so EPUB 2 precedes EPUB 2.5 and EPUB 10.
     rows.sort(key=lambda pair: [natural_key(part) for part in pair[0]['relative_path'].split('/')])

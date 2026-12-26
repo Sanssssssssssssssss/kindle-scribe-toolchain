@@ -50,6 +50,8 @@ def describe(row):
 
 
 def summary(data):
+    if data.get('documents_excluded') and not data.get('total'):
+        return f"本次只匹配到 {data['documents_excluded']} 组本地文档，已跳过漫画查新"
     if data.get('paused') and not data.get('checked'):
         return '本次匹配的系列均已暂停查询'
     return '　'.join(f'{text} {data["counts"][key]}' for key, text in STATES.items()

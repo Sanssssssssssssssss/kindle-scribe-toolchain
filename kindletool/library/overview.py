@@ -32,6 +32,8 @@ def _optional(path, warnings):
 
 
 def _update(item, binding, cached, warnings):
+    if item.get('document_only'):
+        return {'state': 'document'}
     if binding.get('paused'):
         return {'state': 'paused'}
     if not cached:
@@ -123,6 +125,10 @@ def build(root, store, title=None, refreshed=None):
     if title is not None and not keyword:
         raise Problem('INVALID_OPTIONS', '请指定有效的系列名。')
     local, warnings = coverage.collect(root)
+    catalogue = None
+    if not title and not warnings:
+        from .index import shelf_link
+        catalogue = shelf_link(root, (local, warnings))
     reading = root / 'reading'
     source = reading / 'updates'
     reports = updates.latest_rows(source)
@@ -158,6 +164,7 @@ def build(root, store, title=None, refreshed=None):
     prefix = 'filtered' if keyword else 'index'
     return dict(schema_version=1, state='partial' if code else 'completed', exit_code=code, counts=counts,
                 generated_at=datetime.now().astimezone().isoformat(timespec='seconds'), title=title,
+                **({'catalogue': catalogue} if catalogue else {}),
                 refreshed=refreshed is not None, tasks=tasks, queue=queue, series=series,
                 warnings=sorted(set(warnings)), report=str(store / (prefix + '.html')),
                 manifest=str(store / (prefix + '.json')))
@@ -171,10 +178,6 @@ def overview(root, title=None, refresh=False, progress=None):
     with exclusive(store / '.overview.lock'):
         live = updates.refresh(root, title, progress=progress) if refresh else None
         data = build(root, store, title, live)
-        if not title:
-            from .index import shelf_link
-            if catalog := shelf_link(root):
-                data['catalogue'] = catalog
         write_html(Path(data['report']), render(data))
         write_json(Path(data['manifest']), data)
     return data

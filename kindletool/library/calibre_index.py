@@ -2,10 +2,11 @@
 from html import escape
 import json
 from pathlib import Path
+import shutil
 import sys
 
 
-def create(request, destination):
+def create(request, destination, seed=None):
     from calibre.ebooks.metadata.book.base import Metadata
     from calibre.ebooks.metadata.meta import get_metadata
     from calibre.library import db
@@ -29,7 +30,7 @@ def create(request, destination):
                     # Missing optional metadata must not exclude a readable file.
                     pass
         authors = [a for a in authors if a and a.strip().casefold() not in ('', 'unknown', '未知')]
-        mi = Metadata(path.stem, authors or ['未知'])
+        mi = Metadata(row.get('book_title', path.stem), authors or ['未知'])
         mi.series = row['title']
         mi.series_index = float(row['volume'] if row['volume'] is not None else 1)
         mi.tags = [row['format'].upper(), row['edition'], '已列入书架' if row['indexed'] else '另存版本']
@@ -39,6 +40,12 @@ def create(request, destination):
         mi.comments = (f'<p><a href="{escape(path.as_uri())}">打开原文件</a></p>'
                        f'<p>{escape(row["relative_path"])}</p>')
         books.append((mi, {}))
+    if seed is not None:
+        if (seed != request.parent / 'seed.db' or seed.is_symlink() or not seed.is_file()
+                or destination.parent != request.parent):
+            raise ValueError('Unexpected seed database')
+        destination.mkdir()
+        shutil.copyfile(seed, destination / 'metadata.db')
     library = db(str(destination))
     try:
         added, duplicates = library.new_api.add_books(
@@ -50,4 +57,4 @@ def create(request, destination):
 
 
 if __name__ == '__main__':
-    create(Path(sys.argv[1]), Path(sys.argv[2]))
+    create(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv) > 3 else None)

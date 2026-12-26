@@ -121,13 +121,19 @@ Version 3.5 checks the books on disk under `ready/`. All commands below return J
 | `python $cli library protect` | Quickly compare relative paths, sizes and modification times. Add `--deep` to recompute SHA-256 for all books |
 | `python $cli library index --title 'Starport'` | Preview a Calibre catalog. Add `--apply` to create it. Omit `--title` from either this command or `audit` to cover the whole library |
 
-With Calibre installed, each run with `--apply` creates a separate Calibre catalog and an HTML page under `catalog/calibre/`. Browse by work, edition and format. Each record links to an original file. Rebuild after moving or renaming files or changing drive letters. The catalog stores metadata and links only, leaves your default Calibre library intact and requires no library copy or Amazon upload.
+Run `doctor --require calibre` first. Confirm `data_root` points to the expected drive. Check the configuration if `data_root_source=project` appears when you expect an external library.
+
+For additions, the tool searches up to eight recent snapshots, carries over matching entries and checks the entire new catalog. See `reused_records` and `written_records` for the split. An exact match reuses the existing catalog. Without a matching snapshot, the tool builds a fresh catalog.
+
+With Calibre installed, `--apply` stores a separate Calibre catalog and HTML page under `catalog/calibre/`. Browse by work, edition and format. Each record links to an original file. Rebuild after moving or renaming files or changing drive letters. The catalog stores metadata and links only, leaves your default Calibre library intact and requires no library copy or Amazon upload.
 
 **Pack a local EPUB** using `$pages` from section 2. Series and volume number are optional. Supply the series name when setting a number.
 
 ```powershell
 python $cli library pack --input $pages --title 'Starport' --author 'Lin Zhou' --series 'Stars' --number 1 --direction ltr --text
 ```
+
+Prequels can use `--number 0`. Use `--author "Lin Zhou & Jiang Nan"` for two authors or && for a literal ampersand. Conversion stops if an older EPUB 2 cannot preserve the byline. The shelf has a document filter. Manga checks skip standalone documents.
 
 For a page folder or CBZ, the first image becomes the cover and page order stays intact. Reading direction defaults to `ltr` and also accepts `rtl`. Omit `--direction ltr` to convert UTF-8 TXT or DOCX, or update metadata in a copy of an EPUB. After Calibre reads back the metadata, the book and receipt go into a new directory under `ready/`. An existing destination stops the operation. EPUB imports check local resources and spine references and retain embedded series data when no series is supplied. Run `library overview` to link the shelf to a matching full catalogue.
 

@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 from hashlib import file_digest, sha256
 import json
+import math
 from pathlib import Path
 import re
 import unicodedata
@@ -66,6 +67,16 @@ def _validate_entries(title, entries):
         raise ValueError('Missing series or invalid chapter labels')
 
 
+def _legacy_file(value, ready):
+    """Older exports store paths relative to the library or its ready directory."""
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    if path.anchor or not path.parts or '..' in path.parts:
+        raise ValueError('Invalid relative book path')
+    return (ready.parent if path.parts[0].casefold() == 'ready' else ready) / path
+
+
 def import_native(root, store, path):
     """Keep only chapter labels and file identity, never the old account/USB journal."""
     ready = (root / 'ready').resolve()
@@ -76,7 +87,7 @@ def import_native(root, store, path):
         raise ValueError('Invalid native receipt')
     for book in rows:
         _validate_entries(book['series'], book['native_chapters'])
-        file = Path(book['file']).resolve(strict=True)
+        file = _legacy_file(book['file'], ready).resolve(strict=True)
         if not file.is_relative_to(ready) or book.get('verified') is not True:
             raise ValueError('Expected a verified book in ready')
         with file.open('rb') as stream:
@@ -114,7 +125,8 @@ def collect(root):
     """Read output metadata only. A stale receipt without a local file is insufficient."""
     ready = (root / 'ready').resolve()
     series, warnings, books = {}, [], {}
-    bad_record = (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError)
+    packed_numbers, packed_titles, documents = {}, {}, set()
+    bad_record = (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError, OverflowError)
 
     def include(title, file, entries, exact=True):
         path = local_book(Path(file), ready)
@@ -205,10 +217,18 @@ def collect(root):
                         if pdf:
                             if not all(isinstance(i, list) and len(i) >= 3 for i in book['toc']):
                                 raise ValueError('Invalid PDF bookmark')
-                            include(Path(book['file']).parent.parent.name, book['file'],
-                                    [i[1] for i in book['toc']])
+                            file = _legacy_file(book['file'], ready)
+                            if file.suffix.lower() != '.pdf':
+                                raise ValueError('Expected a PDF book')
+                            if file.parent == ready:
+                                title = re.sub(r' - \d+$', '', file.stem)
+                            elif file.parent.parent == ready:
+                                title = file.parent.name
+                            else:
+                                title = file.parent.parent.name
+                            include(title, file, [i[1] for i in book['toc']])
                         elif book.get('verified') and book.get('native_chapters'):
-                            include(book['series'], book['file'], book['native_chapters'])
+                            include(book['series'], _legacy_file(book['file'], ready), book['native_chapters'])
                     except bad_record:
                         warnings.append(f'{proof}#{index}')
     for receipt in ready.glob('*/EPUB*/book.json'):
@@ -226,9 +246,19 @@ def collect(root):
             info = book.stat()
             if info.st_size != packed['bytes'] or info.st_mtime_ns != packed['mtime_ns']:
                 raise ValueError
-            # Do not turn a generic document or a part number into a chapter.
-            entries = [b[0] for b in packed.get('bookmarks', [])] or ['正文']
-            include(packed['series'] or packed['title'], str(book), entries)
+            # Series ordering belongs to the catalogue. Only actual page bookmarks
+            # establish manga coverage, even if the book title is a number.
+            ordinal = packed.get('number')
+            if ordinal is not None and (not packed['series'] or type(ordinal) not in (int, float)
+                                        or not math.isfinite(ordinal) or ordinal < 0):
+                raise ValueError('Invalid EPUB series number')
+            entries = [b[0] for b in packed.get('bookmarks', [])]
+            include(packed['series'] or packed['title'], book, entries or ['正文'])
+            packed_numbers[book] = ordinal
+            if isinstance(packed.get('title'), str) and packed['title'].strip():
+                packed_titles[book] = packed['title']
+            if not entries:
+                documents.add(book)
         except bad_record:
             warnings.append(str(receipt))
 
@@ -263,6 +293,10 @@ def collect(root):
                     record['ranges'][unit].append((min(points), max(points)))
                 if not exact:
                     record['inferred'].add(unit)
+    for record in series.values():
+        record['document_only'] = record['files'] <= documents
+        record['packed_numbers'] = {f: packed_numbers[f] for f in record['files'] if f in packed_numbers}
+        record['packed_titles'] = {f: packed_titles[f] for f in record['files'] if f in packed_titles}
     return series, warnings
 
 
