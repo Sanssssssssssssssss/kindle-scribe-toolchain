@@ -13,6 +13,8 @@ from kindletool.comics.verification import verify
 from kindletool.comics.workflow import read_profile
 from kindletool.paths import CODE_ROOT, ROOT, SITE
 from .errors import Problem, classify
+from .editions import edition_books, index_books
+from .navigation import write_reading_page
 from .progress import Reporter, exclusive, now, stream_events
 
 
@@ -119,24 +121,10 @@ def verify_stage(report, work, target):
     write_json(path, proof)
     record = {'path': str(path), 'count': len(proof['books']), 'pages': proof['pages'],
               'files': [b['file'] for b in proof['books']]}
+    if target == 'pdf':
+        record['sizes'] = [Path(file).stat().st_size for file in record['files']]
     report.emit(receipts={**report.data['receipts'], target: record})
     return proof
-
-
-def index_books(work, edition):
-    index = {}
-    books = (read_json(work / 'desktop.json')['books'] if edition == 'pdf'
-             else read_json(work / 'build-results.json'))
-    for volume, book in enumerate(books, 1):
-        labels = ([x[1] for x in book['toc']] if edition == 'pdf' else book['native_chapters'])
-        for entry, label in enumerate(labels, 1):
-            row = {'volume': volume, 'entry': entry, 'file': book['file']}
-            if edition == 'pdf':
-                row['page'] = book['toc'][entry - 1][2]
-            if label in index:
-                raise Problem('VERIFY_FAILED', '目录标签重复，无法唯一定位。')
-            index[label] = row
-    return index
 
 
 def deliver(report, work, profile, options):
@@ -153,9 +141,12 @@ def deliver(report, work, profile, options):
         verify_stage(report, work, edition)
         path = report.job / 'reading-index.json'
         index = read_json(path) if path.exists() else {}
-        index[edition] = index_books(work, edition)
+        index[edition] = index_books(edition_books(work, edition), edition)
         write_json(path, index)
         report.emit(index_file=str(path))
+        if edition == 'pdf':
+            page = write_reading_page(report.data, report.job / 'reading-index.html', root=ROOT)
+            report.emit(reading_page=str(page))
     if options.get('install') or options.get('archive_only'):
         if not report.data.get('usb_released'):
             device_steps(report, work, options, invoke, verify_stage)
@@ -195,6 +186,9 @@ def execute(job, action, options, mode):
             options = plan['options']
             validate(options)
             work = Path(plan['work'])
+        data.pop('reading_page', None)
+        # A resumed job publishes a reading link only after rechecking this run.
+        data.pop('reading_page', None)
         data.update(state='running', error=None, next_action=None, exit_code=0,
                     attempts=data['attempts'] + 1, stage='plan', done=0, total=0, unit='')
         with Reporter(job, data, mode) as report:

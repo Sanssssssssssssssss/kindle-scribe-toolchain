@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "state": "passed",
+  "volumes": 2,
+  "rendered_pages": 9,
+  "bookmarks": 3,
+  "sha256": [
+    "c81fc792177c25b5996dacf9b83c0da5d77e6d78e75268c29deba778a1dd6d93",
+    "2476b2eac42312e25487454a628603741ad5fb362df4b06841350d2239644c30"
+  ],
+  "unexpected_delivery_receipts": 0,
+  "unchanged_on_replay": true,
+  "truncated_pdf_rejected": true,
+  "missing_usb_rejected": true,
+  "invalid_plan_rejected": true,
+  "library": {
+    "offline": true,
+    "reading_pages": 1,
+    "stale_link_blocked": true,
+    "direct_link_blocked": true,
+    "restored": true
+  },
+  "task": {
+    "checked_progress": [
+      1,
+      2,
+      3
+    ],
+    "continuation": [
+      2,
+      1
+    ],
+    "damaged_output_blocked": true,
+    "recovery_checked": true,
+    "harness_status_calls": 0
+  },
+  "unit_tests": 101,
+  "plugin": {
+    "version": "3.2.0",
+    "skill": "kindle-scribe",
+    "pinned_repositories": 5,
+    "pinned_archives": 4,
+    "plugin_self_contained": true
+  },
+  "native": {
+    "state": "passed",
+    "generated_source_pages": 6,
+    "native_books": 2,
+    "chapter_order": [
+      "chapter1",
+      "chapter2",
+      "chapter10"
+    ],
+    "authors_verified": true,
+    "covers_and_native_toc_verified": true,
+    "direction": "ltr",
+    "resume_checksums_unchanged": true,
+    "device_accessed": false
+  },
+  "hd": {
+    "before_bytes": 10836676,
+    "bytes": 8097172,
+    "restored_images": 4,
+    "verified_jpegs": 7,
+    "matched_ordered_tiles": 6
+  }
+}

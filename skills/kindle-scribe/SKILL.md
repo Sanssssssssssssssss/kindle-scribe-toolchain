@@ -1,6 +1,6 @@
 ---
 name: kindle-scribe
-description: 用 Windows CLI 查漫画更新、找书或管理本机书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
+description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找书或管理本机书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
 ---
 
 # Kindle Scribe
@@ -11,8 +11,9 @@ description: 用 Windows CLI 查漫画更新、找书或管理本机书库，把
 
 | 用户的目的 | 执行范围 | 完成依据 |
 | --- | --- | --- |
+| 看书架、继续读、接手其他会话 | `library overview` 取离线摘要，按书名加 `--title` 取分册及 `reading_pages`。需要定位时用对应 `job` 执行 `task locate --chapter` | [书架与目录](references/library.md) 中的本机文件、页码和匹配类型 |
 | 问库存、找资源 | 查本机和缓存，缺书时查明作品、作者、语言和版本。只查找时止于候选 | 列出匹配与缺口 |
-| 查更新、追更 | 运行一次 [`updates check`](references/updates.md)，指定书名可加 `--title`。只看上次全库结果用 `updates last` | 列出可补卷话、上次查询后新发现的内容和未能核对的套数，附报告链接 |
+| 查更新、追更 | 要同时生成书架用 `library overview --refresh`，只问更新用 [`updates check`](references/updates.md)，两者选一，指定书名可加 `--title`。只看上次全库结果用 `updates last` | 列出可补卷话、上次查询后新发现的内容和未能核对的套数，附报告链接 |
 | 想看、只在本机做好 | 已给页图直接准备。没给文件时先查 `reading find "书名" --local-only`，缺源可用 `reading want "书名" --local-only` 登记 | [漫画流程](references/manga.md) 的本机验收 |
 | 传到设备、打标签 | 在明确要求的范围内分别执行安装和分类。一次只运行一个 MTP 命令 | USB 回读、账号关联、实机显示分别报告 |
 | 看完、移除、恢复 | 先唯一定位完整分册。只读完部分话数时保留该册。明确整套才用 `--series` | [归档与标签](references/library.md) 的备份与复查 |
@@ -21,4 +22,4 @@ description: 用 Windows CLI 查漫画更新、找书或管理本机书库，把
 
 **阅读偏好**。默认原页序、左划下一页、无裁边、保留作者和封面。按章节和容量分册，页数、方向和模型可按用户要求调整。用户已给明确范围时可批量执行。把偏好、操作边界和验证要求按 [规则表](references/rules.md) 区分。
 
-**交付**。任务仅在 `state=completed` 且对应回执齐全时完成。给出能打开的文件、覆盖范围、校验结论和未决项。换书附归档、剩余容量、拔线时机及标签证据。续读用 `task locate` 分版本定位。构建、验收或断点不一致时保留任务，禁止拼装成功回执。
+**交付**。任务仅在 `state=completed` 且对应回执齐全时完成。给出能打开的文件、覆盖范围、校验结论和未决项。换书附归档、剩余容量、拔线时机及标签证据。PDF 优先给 `reading_page`。续读用 `task locate` 分版本定位，`range` 须注明是合并条目的起始页。构建、验收或断点不一致时保留任务，禁止拼装成功回执。

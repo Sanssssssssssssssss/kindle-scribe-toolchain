@@ -7,6 +7,7 @@ import sys
 from kindletool.comics.upscale import ENGINES
 from kindletool.paths import ROOT
 from .errors import Problem, classify
+from .navigation import locate
 from .progress import snapshot, watch
 
 
@@ -36,7 +37,7 @@ def parser():
         sub.add_argument('--progress', choices=('auto', 'bar', 'events', 'off'), default='auto',
                          help='进度写入标准错误，events 为 JSON Lines')
         if name == 'locate':
-            sub.add_argument('--chapter', required=True, help='精确目录项，例如 话029')
+            sub.add_argument('--chapter', required=True, help='原目录标签或明确的卷话，例如 第29话、卷03')
         if name not in ('plan', 'run'):
             continue
         # Leave unspecified options unset so existing plans cannot absorb new flags.
@@ -90,25 +91,12 @@ def list_tasks(args):
         if args.title and title_key(args.title) not in title_key(data.get('title', '')):
             continue
         row = {k: data[k] for k in ('task_id', 'job', 'title', 'state', 'stage', 'done', 'total', 'unit',
-                                     'next_action', 'report', 'usb_released', 'heartbeat_at') if k in data}
+                                     'next_action', 'report', 'reading_page', 'usb_released', 'heartbeat_at') if k in data}
         row['volumes'] = {fmt: r['count'] for fmt, r in data.get('receipts', {}).items()}
         items.append(row)
         if len(items) == args.limit:
             break
     return dict(schema_version=1, state='completed', exit_code=0, tasks=items)
-
-
-def locate(data, chapter):
-    from kindletool.comics.bundles import read_json
-    if not data.get('index_file'):
-        raise Problem('INDEX_MISSING')
-    index = read_json(Path(data['index_file']))
-    found = {edition: rows[chapter] for edition, rows in index.items()
-             if edition in data['receipts'] and chapter in rows}
-    if not found:
-        raise Problem('CHAPTER_NOT_FOUND', chapter=chapter)
-    return {'schema_version': 1, 'task_id': data['task_id'], 'state': 'completed',
-            'exit_code': 0, 'chapter': chapter, 'locations': found}
 
 
 def show(data):
@@ -122,14 +110,20 @@ def show(data):
     for target, receipt in data.get('receipts', {}).items():
         print(f"✓ {target}  {receipt['count']} 册  {receipt['path']}")
     for edition, row in data.get('locations', {}).items():
-        print(f"{edition}  第 {row['volume']} 册  目录第 {row['entry']} 项  {row['file']}"
+        match = data['matches'][edition]
+        note = '（合并项起点）' if match['kind'] == 'range' else ''
+        print(f"{edition}  {match['label']}{note}  第 {row['volume']} 册  目录第 {row['entry']} 项  {row['file']}"
               + (f"  第 {row['page']} 页" if 'page' in row else ''))
+    if data.get('reading_page'):
+        print('阅读目录  ' + data['reading_page'])
     if data.get('usb_released'):
         print('✓ USB 可拔线')
     if data.get('tags'):
         print('账号标签已核对提交记录及成员总数。设备界面待确认。')
     if data.get('error'):
         print('! ' + data['error']['code'] + '  ' + data['error']['detail'])
+        if data['error']['code'] == 'CHAPTER_AMBIGUOUS':
+            print('候选项  ' + '、'.join(data['error']['context']['candidates']))
     if data.get('next_action'):
         print('→ ' + data['next_action']['message'])
     if data.get('report'):

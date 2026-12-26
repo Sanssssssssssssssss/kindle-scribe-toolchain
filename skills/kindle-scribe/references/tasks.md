@@ -19,6 +19,27 @@ python $cli task locate --job $job --chapter '第10话'
 - `task list [--title 书名] [--root 任务父目录]` 按创建时间列最近 20 个任务。用 `task status --job $job` 查一次快照。已有进程在执行就用 `task watch --job $job` 等待。中断后用 `task resume --job $job` 复核并续做。
 - 旧流程使用 `manga pipeline` 原命令。要接入新任务，用 `--from-job <已有 pipeline 目录>` 代替输入和处理参数，搭配新的 `--job` 及所需格式。新任务的原流程目录见 `pipeline_job`。
 
+## 阅读目录与续读
+
+PDF 验收通过后，从结果的 `reading_page` 或任务的 `progress.html` 打开 `reading-index.html`。选择分册、点击书签，或输入话号跳页。合并话会打开该组第一页。若阅读器忽略 `#page=`，按目录显示的页码或 PDF 书签定位。
+
+```powershell
+python $cli task locate --job $job --chapter '第180话'
+python $cli task locate --job $job --chapter '第184.5话' --text
+```
+
+读取 `locations.pdf` 和 `locations.native` 中实际返回的版本。每版包含 `volume`、`entry` 和 `file`，PDF 另有 `page`。册号、书签序号和页码从 1 开始。`matches` 同时返回各版命中的原标签 `label` 和匹配方式 `kind`。
+
+| kind | 含义 | 示例 |
+| --- | --- | --- |
+| `exact` | 原标签优先 | `番外01` 命中同名书签 |
+| `normalized` | 同单位、同编号 | `第180话` 命中 `话0180` |
+| `range` | 落在合并区间，页码为整组起点 | `第180话` 命中 `第176-184话` |
+
+卷话分开查询。半话需有明确编号。无单位数字只匹配原标签。遇到 `CHAPTER_AMBIGUOUS`，从 `error.context.candidates` 核对后使用原标签。无匹配返回 `CHAPTER_NOT_FOUND`，无可用验收索引返回 `INDEX_MISSING`。
+
+定位会对照任务的 `reading-index.json`、回执、转换目录和本机文件状态。原文件变动或记录不符时返回 `VERIFY_FAILED`。需要重新核对成品字节时使用 `manga pipeline verify --target pdf --job <pipeline_job>`，原生版把目标改为 `native`。
+
 ## 传书与归档
 
 用户明确要求后才加 `--install`。只在确认要打标时加 `--tags`。先从同一台设备用 `python $cli device inventory --limit 0` 取得 `device_id` 和旧册的完整 `path`。逐一核对书名、范围和可归档标志，歧义时让用户选定。永久删除云端书籍不属于任务操作。

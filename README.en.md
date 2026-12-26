@@ -9,12 +9,13 @@
 <h1 align="center">Kindle Scribe Toolchain</h1>
 
 <p align="center">
-  Find manga, make bookmarked PDFs or send volumes to your Scribe. Archive each volume when you finish.
+  Browse your local shelf, check for updates and jump to a chapter. Read a PDF on your PC or send volumes to your Scribe.
 </p>
 
 <p align="center">
   <a href="#try-it-on-your-pc">Try it on your PC</a> &nbsp;·&nbsp;
   <a href="#use-it-with-codex">Use it with Codex</a> &nbsp;·&nbsp;
+  <a href="./docs/guide.en.md">User guide</a> &nbsp;·&nbsp;
   <a href="./skills/kindle-scribe/references/setup.md">Scribe setup</a> &nbsp;·&nbsp;
   <a href="./docs/optimization.md">Upscaling benchmarks</a>
 </p>
@@ -33,7 +34,7 @@ $demo = Join-Path $env:TEMP ([guid]::NewGuid())
 (Get-ChildItem "$demo/data/ready" -Recurse -Filter *.pdf).FullName
 ```
 
-No Kindle required. When you see `"state": "passed"`, open the two PDFs at the printed paths. The sample has **nine pages** with bookmarks for chapters 1, 2 and 10, in that order.
+No Kindle required. When you see `"state": "passed"`, open `$demo/data/reading/overview/index.html` to try the sample shelf. The sample has **nine pages** with bookmarks for chapters 1, 2 and 10, in that order.
 
 <details>
 <summary><strong>Make a PDF from your own pages</strong></summary>
@@ -47,11 +48,13 @@ python $cli task run --input $pages --job $job `
   --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
 ```
 
-Open `progress.html` in the job folder to follow the conversion and open verified volumes. Resume with `python $cli task resume --job $job`. Agents can read one JSON result on stdout and request progress events on stderr with `--progress events`.
+Open `progress.html` in the job folder to follow the conversion, then `reading-index.html` to jump to a chapter. Resume with `python $cli task resume --job $job`. Agents can read one JSON result on stdout and request progress events on stderr with `--progress events`.
 
 </details>
 
 ## Use it with Codex
+
+Double-click `scripts/library.cmd` to open your offline shelf or run `python $cli library overview --text`. Add `--refresh` to check the catalog online.
 
 Add `--install-skill` to the setup command, then invoke `$kindle-scribe` in your next turn.
 
@@ -66,4 +69,4 @@ Native volumes require the `comics` feature, Calibre and KindleGen. Tag sync req
 
 ---
 
-Chinese guides · [Comics](./skills/kindle-scribe/references/manga.md) · [Library](./skills/kindle-scribe/references/library.md) · [Agent instructions](./skills/kindle-scribe/SKILL.md) · [Verification](./docs/verification.md) · [Changelog](./CHANGELOG.md)
+Chinese guides · [Comics](./skills/kindle-scribe/references/manga.md) · [Library](./skills/kindle-scribe/references/library.md) · [Contributing](./CONTRIBUTING.md) · [Agent instructions](./skills/kindle-scribe/SKILL.md) · [Verification](./docs/verification.md) · [Changelog](./CHANGELOG.md)

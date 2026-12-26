@@ -3,11 +3,14 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from kindletool.comics.bundles import read_json, write_json
-from kindletool.library.coverage import collect, import_native, labels, compare
-from kindletool.library.updates import check, configure, parser, CatalogError
+from kindletool.library.coverage import collect, import_native, labels, compare, fingerprint
+from kindletool.library.updates import check, configure, latest_rows, parser, refresh, CatalogError
 from kindletool.library.update_view import write_page
+from kindletool.tasks.errors import Problem
+from kindletool.tasks.progress import exclusive
 
 
 class Updates(unittest.TestCase):
@@ -143,6 +146,92 @@ class Updates(unittest.TestCase):
             return response[:-1] if args[:2] == ('source', 'chapters') else response
         self.assertEqual(self.run_check(truncated)['rows'][0]['code'], 'INCOMPLETE')
 
+    def test_duplicate_or_blank_catalog_entry_cannot_replace_last_success(self):
+        self.run_check()
+        old = read_json(self.store / 'seen.json')
+        for replacement, code in [('第002话', 'DUPLICATE_ENTRY'), (' ', 'INVALID_RESPONSE')]:
+            self.remote[-1] = replacement
+            error = self.run_check()
+            self.assertEqual(error['exit_code'], 4)
+            self.assertEqual(error['rows'][0]['code'], code)
+            self.assertEqual(read_json(self.store / 'seen.json'), old)
+        self.remote = ['第1话', '第2话', '第3话', '第4话']
+        self.assertEqual(self.run_check()['rows'][0]['since_last'], ['4'])
+
+    def test_filtered_checks_accumulate_failures_and_recover_latest_without_consuming_seen(self):
+        first = self.run_check()
+        second = self.home / 'ready/星港外传/电脑阅读/01.pdf'
+        second.parent.mkdir(parents=True)
+        second.write_bytes(b'other')
+        write_json(self.home / 'reading/jobs/side/desktop.json',
+                   dict(books=[dict(file=str(second), toc=[[1, '第1话', 1]])]))
+        latest = self.store / 'latest.json'
+        latest.write_text('{', encoding='utf-8')
+        self.calls.clear()
+        side = self.run_check(title='星港外传')
+        records = read_json(latest)
+        self.assertEqual(records['星港']['row'], first['rows'][0])
+        self.assertEqual(records['星港外传']['row']['code'], 'NO_MATCH')
+        self.assertEqual(records['星港外传']['checked_at'], side['checked_at'])
+        self.assertEqual(self.calls, [('search', '星港外传')])
+        self.calls.clear()
+        paused = self.run_check(title='星港', bindings={'星港': {'paused': True}})
+        self.assertEqual(paused['paused_titles'], ['星港'])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(read_json(latest), records)
+        self.remote.append('第4话')
+        self.run_check(title='星港')
+        records = read_json(latest)
+        self.assertEqual(records['星港']['row']['since_last'], ['4'])
+        self.assertEqual(records['星港外传']['row'], side['rows'][0])
+        self.assertEqual(read_json(self.store / 'library.json'), first)
+        write_json(latest, {**records, 'bad': dict(checked_at='bad', row=dict(title=123))})
+        self.assertEqual(latest_rows(self.store), records)
+
+    def test_damaged_pause_config_blocks_lookups(self):
+        self.store.mkdir(parents=True)
+        with patch('kindletool.library.updates.catalog', self.query):
+            for invalid in ('{"星港":{"paused":"false"}}', '{'):
+                (self.store / 'bindings.json').write_text(invalid, encoding='utf-8')
+                with self.assertRaises(Problem) as caught:
+                    refresh(self.home)
+                self.assertEqual(caught.exception.code, 'VERIFY_FAILED')
+        self.assertFalse(self.calls)
+
+    def test_refresh_uses_saved_binding_and_lock_and_retries_failed_report(self):
+        binding = dict(source='port', group='default', unit='chapter')
+        write_json(self.store / 'bindings.json', {'星港': dict(binding, paused=False)})
+        with patch('kindletool.library.updates.catalog', self.query):
+            with exclusive(self.store / '.check.lock'), self.assertRaises(Problem) as caught:
+                refresh(self.home)
+            self.assertEqual(caught.exception.code, 'TASK_BUSY')
+            self.assertFalse(self.calls)
+            original = refresh(self.home)
+            row = original['rows'][0]
+            self.assertEqual(row['binding'], binding)
+            self.assertEqual(row['local_fingerprint'], fingerprint(collect(self.home)[0]['星港']))
+            self.assertTrue(Path(original['report']).is_file())
+            self.remote.append('第4话')
+            with patch('kindletool.library.update_view.write_page', side_effect=OSError), self.assertRaises(Problem):
+                refresh(self.home)
+            self.local('第01话', '第02话', '第03话')
+            current = refresh(self.home)['rows'][0]
+            self.assertNotEqual(current['local_fingerprint'], row['local_fingerprint'])
+            self.assertEqual(current['since_last'], ['4'])
+
+    def test_malformed_local_records_do_not_drop_valid_siblings_or_inflate_coverage(self):
+        write_json(self.store / 'native.json', ['corrupt'])
+        write_json(self.home / 'reading/jobs/local/desktop/desktop.json',
+                   dict(books=[dict(file=str(self.file), toc=[[1, '第99话', 1], [1, None, 2]]),
+                               dict(file=str(self.file), toc=[[1, '第02话', 1]])]))
+        data = self.run_check()
+        self.assertEqual(data['exit_code'], 2)
+        self.assertEqual(len(data['warnings']), 2)
+        self.assertEqual(data['rows'][0]['available'], ['3'])
+        write_json(self.home / 'reading/jobs/another/desktop.json',
+                   dict(books=[dict(file=str(self.file), toc=[[1, '第77话', 1]])]))
+        self.assertEqual(self.run_check()['checked'], 0)
+
     def test_old_receipt_overrides_misleading_filename_and_rejects_damage(self):
         file = self.file.parent / '星港 - 01 卷01至番外.mobi'
         file.write_bytes(b'old')
@@ -157,7 +246,17 @@ class Updates(unittest.TestCase):
         file.write_bytes(b'changed')
         with self.assertRaises(ValueError):
             import_native(self.home, self.store, receipt)
-        self.assertTrue(collect(self.home)[1])
+        info, warnings = collect(self.home)
+        self.assertTrue(warnings)
+        self.assertNotIn(file, info['星港']['files'])
+
+    def test_legacy_range_keeps_same_units_but_splits_mixed_units(self):
+        for filename in ('星港 - 01 卷01至03.mobi', '星港 - 02 卷04至話017-019.mobi'):
+            (self.file.parent / filename).write_bytes(b'old')
+        info, warnings = collect(self.home)
+        self.assertFalse(warnings)
+        self.assertEqual(info['星港']['units']['volume'], {'1', '2', '3', '4'})
+        self.assertEqual(info['星港']['units']['chapter'], {'1', '2', '17', '18', '19'})
 
     def test_deleted_book_and_html_safety(self):
         data = self.run_check()

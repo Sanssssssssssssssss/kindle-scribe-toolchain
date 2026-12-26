@@ -9,12 +9,13 @@
 <h1 align="center">Kindle Scribe Toolchain</h1>
 
 <p align="center">
-  找漫画，按章节做成带目录的 PDF，或分册传到 Scribe。读完再归档。
+  在本机书架找漫画、查更新、按话续读。做成 PDF 或分册传到 Scribe，读完再归档。
 </p>
 
 <p align="center">
   <a href="#先在电脑上试读">先在电脑上试读</a> &nbsp;·&nbsp;
   <a href="#交给-codex">交给 Codex</a> &nbsp;·&nbsp;
+  <a href="./docs/guide.md">使用手册</a> &nbsp;·&nbsp;
   <a href="./skills/kindle-scribe/references/setup.md">Scribe 配置</a> &nbsp;·&nbsp;
   <a href="./docs/optimization.md">超分实测</a>
 </p>
@@ -33,7 +34,7 @@ $demo = Join-Path $env:TEMP ([guid]::NewGuid())
 (Get-ChildItem "$demo/data/ready" -Recurse -Filter *.pdf).FullName
 ```
 
-无需连接 Kindle。看到 `"state": "passed"` 后，打开输出的两册 PDF。样例《星港》共 **9 页**，目录按第 1、2、10 话排列。
+无需连接 Kindle。看到 `"state": "passed"` 后，打开 `$demo/data/reading/overview/index.html` 试用样例书架。样例《星港》共 **9 页**，目录按第 1、2、10 话排列。
 
 <details>
 <summary><strong>用自己的漫画做一本 PDF</strong></summary>
@@ -47,11 +48,13 @@ python $cli task run --input $pages --job $job `
   --title 'Starport' --author 'Lin Zhou' --format pdf --no-upscale --text
 ```
 
-打开任务目录里的 `progress.html` 看进度、分册和验收记录。中断后用 `python $cli task resume --job $job`。更多选项见[任务与错误处理](./skills/kindle-scribe/references/tasks.md)。
+打开任务目录里的 `progress.html` 看进度，完成后用 `reading-index.html` 按话跳页。中断后用 `python $cli task resume --job $job`。更多选项见[任务与错误处理](./skills/kindle-scribe/references/tasks.md)。
 
 </details>
 
 ## 交给 Codex
+
+双击 `scripts/library.cmd` 打开离线书架，或运行 `python $cli library overview --text`。需要联网查新时加 `--refresh`。
 
 安装时加上 `--install-skill`，在下一轮对话中调用 `$kindle-scribe`。
 
@@ -66,4 +69,4 @@ python $cli task run --input $pages --job $job `
 
 ---
 
-[漫画制作](./skills/kindle-scribe/references/manga.md) · [书库与归档](./skills/kindle-scribe/references/library.md) · [Agent 指南](./skills/kindle-scribe/SKILL.md) · [验收方法](./docs/verification.md) · [更新记录](./CHANGELOG.md)
+[漫画制作](./skills/kindle-scribe/references/manga.md) · [书库与归档](./skills/kindle-scribe/references/library.md) · [参与开发](./CONTRIBUTING.md) · [Agent 指南](./skills/kindle-scribe/SKILL.md) · [验收方法](./docs/verification.md) · [更新记录](./CHANGELOG.md)

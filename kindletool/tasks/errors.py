@@ -30,6 +30,7 @@ ISSUES = {
     'BOOK_NOT_FOUND': ('waiting_for_input', 'user', 'select_exact_book', '请按实机书目选择完整文件路径。'),
     'INDEX_MISSING': ('waiting_for_input', 'agent', 'check_task', '此任务还没有已验收的目录索引。'),
     'CHAPTER_NOT_FOUND': ('waiting_for_input', 'agent', 'check_chapter', '核对当前版本的完整目录项名。'),
+    'CHAPTER_AMBIGUOUS': ('waiting_for_input', 'agent', 'select_chapter', '从候选项中选定完整目录标签再定位。'),
     'BOOK_PROTECTED': ('blocked', 'user', 'review_selection', '该书无法完整归档移出，请核对范围。'),
     'ARCHIVE_FAILED': ('blocked', 'agent', 'inspect_backup', '核对归档、附属资料和校验记录后再续做。'),
     'ACCOUNT_LOGIN': ('waiting_for_input', 'user', 'login', '请完成账号登录，再续做标签。'),

@@ -1,13 +1,16 @@
 """Reconcile local reading editions with public chapter labels, never with list indices."""
 from collections import defaultdict
 from decimal import Decimal
-from hashlib import file_digest
+from hashlib import file_digest, sha256
+import json
 from pathlib import Path
 import re
 import unicodedata
 
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.library.reading import title_key
+from kindletool.tasks.editions import checked_index
+from kindletool.tasks.errors import Problem
 
 NUMBER = r'\d{1,5}(?:\.\d{1,4})?'
 RANGE = re.compile(rf'^(?:第)?(?P<pre>[卷话])?(?P<a>{NUMBER})(?:[-~至–—](?:第)?(?P<b>{NUMBER}))?(?P<post>[卷话])?$')
@@ -17,6 +20,19 @@ LEGACY = re.compile(r'^(.+) - \d+\s+(.+)$')
 
 def identity(title):
     return title_key(EDITION.sub('', title))
+
+
+def fingerprint(item):
+    """Compare local coverage between reports without hashing all the book bytes."""
+    payload = {
+        'series': identity(item['title']),
+        'units': {kind: sorted(values) for kind, values in item['units'].items() if values},
+        'ranges': {kind: sorted({(number(a), number(b)) for a, b in pairs})
+                   for kind, pairs in item.get('ranges', {}).items() if pairs},
+        'inferred': sorted(item['inferred']),
+        'files': sorted(Path(file).parts[-3:] for file in item['files']),
+    }
+    return sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def number(value):
@@ -44,6 +60,12 @@ def labels(raw):
     return unit, result
 
 
+def _validate_entries(title, entries):
+    if (not isinstance(title, str) or not identity(title) or not isinstance(entries, list)
+            or not entries or not all(isinstance(entry, str) and entry.strip() for entry in entries)):
+        raise ValueError('Missing series or invalid chapter labels')
+
+
 def import_native(root, store, path):
     """Keep only chapter labels and file identity, never the old account/USB journal."""
     ready = (root / 'ready').resolve()
@@ -53,8 +75,9 @@ def import_native(root, store, path):
     if not isinstance(rows, list) or not rows:
         raise ValueError('Invalid native receipt')
     for book in rows:
+        _validate_entries(book['series'], book['native_chapters'])
         file = Path(book['file']).resolve(strict=True)
-        if not file.is_relative_to(ready) or not book.get('verified') or not book.get('native_chapters'):
+        if not file.is_relative_to(ready) or book.get('verified') is not True:
             raise ValueError('Expected a verified book in ready')
         with file.open('rb') as stream:
             if file_digest(stream, 'sha256').hexdigest() != book['sha256']:
@@ -68,14 +91,113 @@ def import_native(root, store, path):
 def collect(root):
     """Read output metadata only. A stale receipt without a local file is insufficient."""
     ready = (root / 'ready').resolve()
-    series, warnings, indexed = {}, [], set()
+    series, warnings, books = {}, [], {}
+    bad_record = (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError)
 
-    def include(title, file, entries, exact):
-        path = Path(file).resolve()
-        if not path.is_relative_to(ready) or not path.is_file() or path.stat().st_size == 0:
+    def include(title, file, entries, exact=True):
+        path = Path(file)
+        if not path.is_relative_to(ready) or '..' in path.parts or path.is_symlink():
             return
-        if exact:
-            indexed.add(path)
+        path = path.resolve()
+        if not path.is_relative_to(ready) or not path.is_file() or not path.stat().st_size:
+            return
+        _validate_entries(title, entries)
+        value = (title, entries, exact)
+        # Conflicting manifests for a reused path cannot both describe the same file.
+        if path not in books:
+            books[path] = value
+        elif books[path] and books[path] != value:
+            warnings.append(str(path))
+            books[path] = None
+
+    register = root / 'reading' / 'updates' / 'native.json'
+    if register.is_file():
+        try:
+            registered = read_json(register).items()
+        except bad_record:
+            warnings.append(str(register))
+            registered = ()
+        for relative, book in registered:
+            try:
+                file = ready / relative
+                if not file.is_relative_to(ready) or '..' in file.parts or file.is_symlink():
+                    raise ValueError('Invalid registered path')
+                if not file.is_file():
+                    continue
+                stat = file.stat()
+                if stat.st_size != book['size'] or stat.st_mtime_ns != book['modified']:
+                    # A changed book must not reappear as a filename estimate.
+                    books[file] = None
+                    raise ValueError('Registered book changed')
+                include(book['series'], file, book['entries'], True)
+            except bad_record:
+                warnings.append(relative)
+    jobs = root / 'reading' / 'jobs'
+    for task in sorted(jobs.glob('*')):
+        if not task.is_dir() or task.is_symlink() or task.is_junction():
+            continue
+        for sub in ('', 'pipeline', 'desktop', 'scribe'):
+            directory = task / sub
+            if sub and (directory.is_symlink() or directory.is_junction()):
+                continue
+            for filename in ('desktop.json', 'build-results.json'):
+                proof = directory / filename
+                if not proof.is_file() or proof.is_symlink():
+                    continue
+                pdf = filename == 'desktop.json'
+                try:
+                    if sub == 'pipeline' and ((task / 'status.json').exists() or (task / 'task-plan.json').exists()):
+                        status = read_json(task / 'status.json')
+                        kind = 'pdf' if pdf else 'native'
+                        if kind not in status.get('receipts', {}):
+                            continue
+                        if pdf:
+                            # Keep direct links and update checks subject to the same evidence as jump links.
+                            if Path(status['job']) != task or Path(status['pipeline_job']) != directory:
+                                raise ValueError('Task path mismatch')
+                            by_file = defaultdict(list)
+                            for label, entry in checked_index(status, kind, root=root).items():
+                                by_file[entry['file']].append(label)
+                            for file, entries in by_file.items():
+                                include(status['title'], file, entries)
+                            continue
+                    if not pdf and not (directory / 'build-complete.json').is_file():
+                        continue
+                    rows = read_json(proof)['books'] if pdf else read_json(proof)
+                    if not isinstance(rows, list):
+                        raise ValueError('Invalid book list')
+                except (Problem, *bad_record):
+                    warnings.append(str(proof))
+                    continue
+                for index, book in enumerate(rows, 1):
+                    try:
+                        if pdf:
+                            if not all(isinstance(i, list) and len(i) >= 3 for i in book['toc']):
+                                raise ValueError('Invalid PDF bookmark')
+                            include(Path(book['file']).parent.parent.name, book['file'],
+                                    [i[1] for i in book['toc']])
+                        elif book.get('verified') and book.get('native_chapters'):
+                            include(book['series'], book['file'], book['native_chapters'])
+                    except bad_record:
+                        warnings.append(f'{proof}#{index}')
+    # Older books predate the task receipts. Keep their coverage explicitly approximate.
+    for file in sorted(ready.glob('*/*/*.mobi')):
+        if file in books or file.is_symlink():
+            continue
+        match = LEGACY.fullmatch(file.stem)
+        if not match:
+            continue
+        # Keep 卷05至07 together, but split mixed labels like 卷05至話071-075.
+        pieces = re.split(r'至(?!\d)|[+＋]', match[2])
+        try:
+            include(match[1], file, pieces, False)
+        except bad_record:
+            warnings.append(str(file))
+
+    for path, book in books.items():
+        if book is None:
+            continue
+        title, entries, exact = book
         key = identity(title)
         record = series.setdefault(key, dict(title=EDITION.sub('', title), units=defaultdict(set),
                                              files=set(), inferred=set(), ranges=defaultdict(list)))
@@ -89,53 +211,6 @@ def collect(root):
                     record['ranges'][unit].append((min(points), max(points)))
                 if not exact:
                     record['inferred'].add(unit)
-
-    register = root / 'reading' / 'updates' / 'native.json'
-    if register.is_file():
-        for relative, book in read_json(register).items():
-            file = ready / relative
-            if not file.is_file():
-                continue
-            if file.stat().st_size == book['size'] and file.stat().st_mtime_ns == book['modified']:
-                include(book['series'], file, book['entries'], True)
-            else:
-                warnings.append(relative)
-    jobs = root / 'reading' / 'jobs'
-    for task in sorted(jobs.glob('*')):
-        if not task.is_dir() or task.is_symlink() or task.is_junction():
-            continue
-        for sub in ('', 'pipeline', 'desktop', 'scribe'):
-            directory = task / sub
-            for filename in ('desktop.json', 'build-results.json'):
-                proof = directory / filename
-                if not proof.is_file():
-                    continue
-                try:
-                    if sub == 'pipeline' and (task / 'status.json').exists():
-                        kind = 'pdf' if filename == 'desktop.json' else 'native'
-                        if kind not in read_json(task / 'status.json').get('receipts', {}):
-                            continue
-                    rows = read_json(proof)
-                    if filename == 'desktop.json':
-                        for book in rows['books']:
-                            include(Path(book['file']).parent.parent.name, book['file'],
-                                    [i[1] for i in book['toc']], True)
-                    elif (directory / 'build-complete.json').is_file():
-                        for book in rows:
-                            if book.get('verified') and book.get('native_chapters'):
-                                include(book['series'], book['file'], book['native_chapters'], True)
-                except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
-                    warnings.append(str(proof))
-    # Older books predate the task receipts. Keep their coverage explicitly approximate.
-    for file in sorted(ready.glob('*/*/*.mobi')):
-        if file.resolve() in indexed or file.is_symlink():
-            continue
-        match = LEGACY.fullmatch(file.stem)
-        if not match:
-            continue
-        # A mixed label such as 卷05至話071-075 represents different units.
-        pieces = re.split(r'至|[+＋]', match[2])
-        include(match[1], file, pieces, False)
     return series, warnings
 
 
