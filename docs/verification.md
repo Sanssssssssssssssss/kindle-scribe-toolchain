@@ -54,4 +54,4 @@ python scripts/accept.py grade --work ".preview/forward"
 
 评分要求 9 个渲染页按真实数值顺序排列、作者与标题一致、两册为 6 页与 3 页、3 个书签准确。任何一项失败均返回非零。适配其他场景时额外抽测只读查找、读到半册、未授权云端删除、账号成功但实机未确认等决策，按[阅读规则](../skills/kindle-scribe/references/rules.md)评判动作与证据。
 
-[3.5.1 验收记录](verification-v3.5.json)包含 145 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。
+[3.5.2 验收记录](verification-v3.5.json)包含 146 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。

@@ -88,6 +88,20 @@ def import_native(root, store, path):
     return len(rows)
 
 
+def job_directory(value, jobs):
+    """Accept Windows 8.3 names while keeping receipts in the same unlinked jobs tree."""
+    path = Path(value)
+    if not path.is_absolute() or path.drive.casefold() != jobs.drive.casefold() or '..' in path.parts:
+        raise ValueError('Invalid job path')
+    for parent in (path, *path.parents):
+        if parent.is_symlink() or parent.is_junction():
+            raise ValueError('Linked job path')
+    canonical = path.resolve(strict=True)
+    if not canonical.is_relative_to(jobs.resolve()) or not canonical.is_dir():
+        raise ValueError('Task references a different library')
+    return canonical
+
+
 def _include_pdf(status, root, include):
     by_file = defaultdict(list)
     for label, entry in checked_index(status, 'pdf', root=root).items():
@@ -147,13 +161,13 @@ def collect(root):
         if state.is_file() and not state.is_symlink():
             try:
                 status = read_json(state)
-                if 'pdf' in status.get('receipts', {}) and Path(status['pipeline_job']) != task / 'pipeline':
-                    work = Path(status['pipeline_job'])
-                    if (Path(status['job']) != task or not work.is_relative_to(jobs)
-                            or work.resolve() != work or '..' in work.parts
+                if 'pdf' in status.get('receipts', {}):
+                    work = job_directory(status['pipeline_job'], jobs)
+                    if (job_directory(status['job'], jobs) != task.resolve()
                             or (work / 'desktop.json').is_symlink()):
-                        raise ValueError('Task references a different library')
-                    _include_pdf(status, root, include)
+                        raise ValueError('Task path mismatch')
+                    if work != (task / 'pipeline').resolve():
+                        _include_pdf(status, root, include)
             except (Problem, *bad_record):
                 warnings.append(str(state))
         for sub in ('', 'pipeline', 'desktop', 'scribe'):
@@ -173,7 +187,8 @@ def collect(root):
                             continue
                         if pdf:
                             # Keep direct links and update checks subject to the same evidence as jump links.
-                            if Path(status['job']) != task or Path(status['pipeline_job']) != directory:
+                            if (job_directory(status['job'], jobs) != task.resolve()
+                                    or job_directory(status['pipeline_job'], jobs) != directory.resolve()):
                                 raise ValueError('Task path mismatch')
                             _include_pdf(status, root, include)
                             continue

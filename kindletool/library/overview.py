@@ -91,7 +91,7 @@ def _tasks(root, store, warnings, matches):
                 pending.append(record)
             if 'pdf' not in data['receipts']:
                 continue
-            if Path(data['job']) != job or not Path(data['pipeline_job']).is_absolute():
+            if coverage.job_directory(data['job'], job.parent) != job.resolve() or not Path(data['pipeline_job']).is_absolute():
                 raise ValueError
             # Keep legacy jobs unmodified and regenerate links only from checked receipts.
             path = store / 'chapters' / (job.name + '.html')

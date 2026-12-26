@@ -56,6 +56,18 @@ class Navigation(unittest.TestCase):
         self.assertEqual(stale['state'], 'partial')
         self.assertEqual(stale['counts']['indexed'], 0)
 
+    def test_custom_pipeline_must_not_follow_a_junction_even_to_another_job(self):
+        from _winapi import CreateJunction
+        from kindletool.library.coverage import job_directory
+        jobs = self.root / 'reading/jobs'
+        outside = jobs / 'different'
+        outside.mkdir(parents=True)
+        link = jobs / 'redirect'
+        CreateJunction(str(outside), str(link))
+        self.addCleanup(link.rmdir)
+        with self.assertRaises(ValueError):
+            job_directory(link, jobs)
+
     def test_ranges_and_halves_are_resolved_separately_for_each_edition(self):
         native = self.book.with_suffix('.mobi')
         native.write_bytes(b'native')

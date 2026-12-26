@@ -5,8 +5,8 @@
   "rendered_pages": 9,
   "bookmarks": 3,
   "sha256": [
-    "e8ada7e54b1c8bec2c28dafcfc1c9988a9c473bd5c99a390395cff31ce898863",
-    "3a60644ac29cf2b8b10a0e1f8096bf7c1eaf1154899e849becbcb7e8760a83c6"
+    "891dd86c886de66bd8b3866567ac0e699127656f4b1a2f64c64be2e760b50407",
+    "19632169f4ce0772cac96854530734160851efdf2a45aad7af9753fd00da63ff"
   ],
   "unexpected_delivery_receipts": 0,
   "unchanged_on_replay": true,
@@ -34,9 +34,9 @@
     "recovery_checked": true,
     "harness_status_calls": 0
   },
-  "unit_tests": 145,
+  "unit_tests": 146,
   "plugin": {
-    "version": "3.5.1",
+    "version": "3.5.2",
     "skill": "kindle-scribe",
     "pinned_repositories": 5,
     "pinned_archives": 4,
