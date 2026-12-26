@@ -1,6 +1,6 @@
 ---
 name: kindle-scribe
-description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找书或管理本机书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
+description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找书或管理本机和外置书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
 ---
 
 # Kindle Scribe
@@ -11,6 +11,7 @@ description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找
 
 | 用户的目的 | 执行范围 | 完成依据 |
 | --- | --- | --- |
+| 迁移书库、外置盘断线或盘符变化 | 先查 `library storage`，按[外置书库](references/setup.md#外置书库)核对目录和标识。挂载失败时暂停读写 | `doctor --require storage`、迁移校验、书架与旧任务复查 |
 | 看书架、继续读、接手其他会话 | `library overview` 取离线摘要，按书名加 `--title` 取分册及 `reading_pages`。需要定位时用对应 `job` 执行 `task locate --chapter` | [书架与目录](references/library.md) 中的本机文件、页码和匹配类型 |
 | 问库存、找资源 | 查本机和缓存，缺书时查明作品、作者、语言和版本。只查找时止于候选 | 列出匹配与缺口 |
 | 查更新、追更 | 要同时生成书架用 `library overview --refresh`，只问更新用 [`updates check`](references/updates.md)，两者选一，指定书名可加 `--title`。只看上次全库结果用 `updates last` | 列出可补卷话、上次查询后新发现的内容和未能核对的套数，附报告链接 |

@@ -157,6 +157,14 @@ def prepare_reading_file(source, destination, item):
 
 
 def main():
+    from kindletool.library import storage
+    if sys.argv[1:3] == ['library', 'storage']:
+        return storage.main(sys.argv[3:])
+    if sys.argv[1:2] not in ([], ['--help'], ['-h'], ['--version'], ['doctor']):
+        unavailable = storage.check()
+        if unavailable:
+            print(json.dumps(unavailable, ensure_ascii=False))
+            return unavailable['exit_code']
     if sys.argv[1:3] == ['library', 'overview']:
         from kindletool.library.overview import main as run_overview
         return run_overview(sys.argv[3:])
@@ -180,9 +188,9 @@ def main():
     sub.add_parser('updates', help='手动查询漫画更新，详见 updates --help')
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
-    doctor.add_argument('--require', choices=('desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
-    library = sub.add_parser('library', help='overview 查看本机书架，其余命令转给 calibredb',
-                             description='用 library overview --help 查看书架选项。其余参数传给项目书库的 calibredb。')
+    doctor.add_argument('--require', choices=('storage', 'desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
+    library = sub.add_parser('library', help='overview 查看本机书架，storage 检查外置盘，其余命令转给 calibredb',
+                             description='用 library overview --help 查看书架选项，library storage --help 查看外置盘选项。其余参数传给项目书库的 calibredb。')
     library.add_argument('arguments', nargs=argparse.REMAINDER)
     device = sub.add_parser('device', help='通过 USB 读取容量、传书、备份和移除')
     device.add_argument('arguments', nargs=argparse.REMAINDER)

@@ -10,13 +10,16 @@ from kindletool.paths import CODE_ROOT, CONFIG, ROOT, TOOLS, VERSION, settings
 
 def report(strict=False, require=None):
     from kindle import calibre
+    from kindletool.library.storage import inspect
     from kindletool.comics.upscale import ENGINES, engine_command
     try:
         calibre_debug = calibre('calibre-debug')
     except ValueError:
         calibre_debug = None
     kindlegen = Path(settings().get('kindlegen') or TOOLS / 'kindlegen/bin/kindlegen.exe')
+    storage = inspect()
     checks = {
+        'library_available': storage['exit_code'] == 0,
         'pillow': find_spec('PIL') is not None,
         'http_pool': find_spec('urllib3') is not None,
         'pdf_reader': find_spec('pymupdf') is not None,
@@ -39,6 +42,7 @@ def report(strict=False, require=None):
         else:
             checks[name] = True
     capabilities = {
+        'storage': ['library_available'],
         'desktop': ['pillow', 'pdf_reader'],
         'source': ['pillow', 'http_pool', 'source_adapter'],
         'native': ['pillow', 'calibre', 'kcc_source', 'kcc_runtime', 'kindlegen', 'kindleunpack'],
@@ -46,10 +50,10 @@ def report(strict=False, require=None):
     }
     required = set(capabilities.get(require, []))
     if strict:
-        required.update(capabilities['source'] + capabilities['native'] + ['archive_tool', 'waifu2x'])
+        required.update(capabilities['storage'] + capabilities['source'] + capabilities['native'] + ['archive_tool', 'waifu2x'])
     missing = sorted(k for k in required if not checks[k])
     print(json.dumps({'version': VERSION, 'code_root': str(CODE_ROOT), 'data_root': str(ROOT),
-                      'tools_root': str(TOOLS), 'configuration': str(CONFIG), 'checks': checks,
+                      'tools_root': str(TOOLS), 'configuration': str(CONFIG), 'checks': checks, 'storage': storage,
                       'capabilities': {k: all(checks[c] for c in v) for k, v in capabilities.items()},
                       'missing': missing,
                       'account_profile_included_in_release': False, 'device_accessed': False},

@@ -79,3 +79,24 @@ python $cli library overview --title 'Starport' --text
 | `recovery/` | 移出书籍及可读附属资料的备份 |
 
 从旧版本升级时保留数据目录，替换代码后运行 `doctor` 核对路径和依赖。复制式安装的技能需重新运行带 `--install-skill` 的安装命令。报告、索引和日志可能含私人书名、绝对路径或设备信息，只在本机保存。开发与反馈见[贡献指南](../CONTRIBUTING.md)。
+
+## 5. 把书库放在外置盘
+
+1. 等当前任务结束。用 `python $cli library storage` 查看书库目录、工具目录和磁盘可用空间，用 `python $cli library overview --text` 记下系列数和文件数。
+2. 将 `data_root` 下已有的 `inbox`、`ready`、`reading`、`catalog`、`library`、`recovery` 和旧任务用到的 `.preview` 复制到同一个新目录。保留相对路径和修改时间，逐文件核对 SHA-256。代码和 `tools_root` 留在电脑。已有 `.kindle-library-id` 时一并复制。
+3. `--attach` 让本机工具使用已复制的书库。**仅在首次绑定已校验且没有标识的书库时**，用下面的命令创建标识。
+
+```powershell
+$target = Read-Host '输入外置盘上书库根目录的完整路径'
+python $cli library storage --attach $target --init
+```
+
+**已有标识或盘符变化**时，将 `$target` 设为当前书库根目录，执行 `python $cli library storage --attach $target`。保留原标识。换电脑或本机配置丢失时，在同一条命令后加 `--previous-root 'D:\原书库'`，填旧回执中的书库根目录。旧盘无需连接，多次迁移可重复指定。
+
+用 `python $cli doctor --require storage` 核对新路径和 `storage.protected=true`，重新运行 `python $cli library overview --text` 生成书架。核对系列数和文件数、打开一册并检查旧任务后，再清理已核验的原副本。旧回执中的库内路径会在读取时映射。用新目录下的 `job` 路径续做，库外的输入仍需从原位置读取。
+
+| 错误码 | 恢复方法 |
+| --- | --- |
+| `LIBRARY_OFFLINE` | 接回外置盘，确认书库目录可访问。盘符变了就重新连接 |
+| `LIBRARY_MISMATCH` | 核对磁盘、目录和原标识，切回正确的书库。不要重新生成标识 |
+| `LIBRARY_CONFIG` | 在没有 `KINDLETOOL_HOME` 或 `KINDLETOOL_ROOT` 临时覆盖的会话里操作，检查 `--attach` 参数 |

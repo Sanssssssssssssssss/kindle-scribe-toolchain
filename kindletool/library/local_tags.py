@@ -18,7 +18,9 @@ def archived_books(root, registry, backup_ids=None):
     state = root / 'reading' / 'state.json'
     if not state.exists():
         return {}
-    queue = read_json(state)
+    # Match the original device identifiers and reader paths. Backups are located
+    # by ID under the current recovery root, independently of the old PC paths.
+    queue = read_json(state, raw=True)
     active = {(item.get('device_id'), path) for item in queue.get('want', [])
               if item.get('status') in ('sent', 'on_device') for path in item.get('device_paths', [])}
     active.update((device, path) for device, paths in queue.get('active_device_paths', {}).items()
@@ -41,7 +43,7 @@ def archived_books(root, registry, backup_ids=None):
             backup = (root / 'recovery' / book['backup_id']).resolve()
             if not backup.is_relative_to((root / 'recovery').resolve()):
                 raise ValueError('A reading backup path escapes the recovery directory.')
-            manifest = read_json(backup / 'backup.json')
+            manifest = read_json(backup / 'backup.json', raw=True)
             entries = manifest['files']
             if (manifest['device'] != task['device_id'] or not entries
                     or entries[0]['path'] != book['path'] or entries[0]['sha256'] != row['sha256']):

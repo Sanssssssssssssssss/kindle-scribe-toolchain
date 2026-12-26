@@ -7,6 +7,7 @@ import threading
 import time
 
 from kindletool.comics.bundles import read_json, write_json
+from kindletool.library import storage
 from .errors import Problem
 from .view import write_report
 
@@ -115,6 +116,9 @@ class Reporter:
         with self.guard:
             if self.tick_error:
                 raise self.tick_error
+            unavailable = storage.check()
+            if unavailable:
+                raise OSError(unavailable['error']['code'])
             stamp = now()
             if not heartbeat:
                 self.data['last_progress_at'] = stamp

@@ -25,12 +25,14 @@ from kindletool.library.catalog import comic_order_key
 from kindle import calibre
 
 
-from kindletool.paths import CODE_ROOT, ROOT, TOOLS
+from kindletool.paths import CODE_ROOT, ROOT, TOOLS, relocate
 NS = {'opf': 'http://www.idpf.org/2007/opf', 'dc': 'http://purl.org/dc/elements/1.1/'}
 
 
-def read_json(path):
-    return json.loads(path.read_text(encoding='utf-8-sig'))
+def read_json(path, *, raw=False):
+    """Map library paths in memory. Verify signed or hashed plans in raw form first."""
+    value = json.loads(path.read_text(encoding='utf-8-sig'))
+    return value if raw else relocate(value)
 
 
 def write_json(path, value):
@@ -40,7 +42,7 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def backup_rows(job):
+def backup_rows(job, *, raw=False):
     path = job / 'backup-index.jsonl'
     if not path.exists():
         return []
@@ -48,7 +50,8 @@ def backup_rows(job):
     lines = data.splitlines()
     if lines and not data.endswith('\n'):
         lines.pop()
-    return [json.loads(line) for line in lines]
+    rows = [json.loads(line) for line in lines]
+    return rows if raw else relocate(rows)
 
 
 def selected_sources(job):
@@ -308,7 +311,8 @@ def build_bundle(job, plan):
 
 
 def build(job, watch, workers=2, *, workflow_sources=None):
-    options = read_json(job / 'workflow.json') if (job / 'workflow.json').exists() else {}
+    from kindletool.comics.workflow import read_profile
+    options = read_profile(job) if (job / 'workflow.json').exists() else {}
     selected = selected_sources(job)
     expected = defaultdict(set)
     for path, name in selected.items():

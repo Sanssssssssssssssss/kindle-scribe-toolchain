@@ -23,3 +23,12 @@ $homeDir = (python $cli doctor | ConvertFrom-Json).data_root
 `--install-skill` 可选，安装到当前用户技能目录。复用工具时传 `--tools-root` 和 `--reuse-existing`。不要为完成本机任务去注册设备、授权账号或安装旧项目。
 
 配置默认在 `%LOCALAPPDATA%/KindleTool/settings.json`。可用 `KINDLETOOL_CONFIG` 隔离配置，`KINDLETOOL_HOME` 和 `KINDLETOOL_TOOLS` 分别覆盖数据和依赖目录。跨工作目录使用技能入口的绝对路径。缺少原生编译器时报告缺失项，需要本机阅读可先交付 PDF。
+
+## 外置书库
+
+先查 `python $cli library storage` 的 `data_root`、`tools_root`、`free_bytes` 和 `protected`。等待写入结束，按[迁移步骤](../../../docs/guide.md#5-把书库放在外置盘)复制并逐文件校验，保留本机工具。连接时使用常规配置，避免 `KINDLETOOL_HOME` 和 `KINDLETOOL_ROOT` 覆盖。
+
+- 首次绑定已校验且没有标识的书库，执行 `python $cli library storage --attach $target --init`。`$target` 指向新书库根目录。命令只写标识和配置，文件复制需另行完成。
+- 换电脑或本机配置丢失，在 `--attach` 后用 `--previous-root` 补登记历史书库根目录的绝对路径，可重复指定。
+- 已有标识或盘符变化时保留 `.kindle-library-id`，用 `python $cli library storage --attach $target`。返回 `LIBRARY_OFFLINE` 时接回盘，`LIBRARY_MISMATCH` 时核对原标识和目录，`LIBRARY_CONFIG` 时检查临时覆盖和参数。
+- 运行 `python $cli doctor --require storage`，确认目录和 `storage.protected=true`。重新读取 `data_root`，用 `library overview` 生成新书架并对照分册数，检查旧任务的 `job` 和目录定位。保留原始回执。清理已核验副本前确认迁移范围。

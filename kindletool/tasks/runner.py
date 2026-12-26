@@ -11,7 +11,7 @@ from uuid import uuid4
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.comics.verification import verify
 from kindletool.comics.workflow import read_profile
-from kindletool.paths import CODE_ROOT, ROOT, SITE
+from kindletool.paths import CODE_ROOT, ROOT, SITE, relocate
 from .errors import Problem, classify
 from .editions import edition_books, index_books
 from .navigation import write_reading_page
@@ -178,15 +178,17 @@ def execute(job, action, options, mode):
                     'job': str(job), 'pipeline_job': str(work), 'started_at': now(), 'receipts': {},
                     'usb_released': False, 'device_ui_verified': False, 'attempts': 0}
         else:
-            plan = read_json(plan_path)
-            data = read_json(job / 'status.json')
-            if (options or action == 'plan' or data['plan_hash'] != checksum(plan)
-                    or plan['home'] != str(ROOT) or plan['site'] != SITE or data['job'] != str(job)):
+            plan = read_json(plan_path, raw=True)
+            data = read_json(job / 'status.json', raw=True)
+            if options or action == 'plan' or data['plan_hash'] != checksum(plan):
+                raise Problem('PLAN_CONFLICT')
+            plan, data = relocate(plan), relocate(data)
+            if (plan['home'] != str(ROOT) or plan['site'] != SITE or data['job'] != str(job)
+                    or plan['task_id'] != data['task_id'] or plan['work'] != data['pipeline_job']):
                 raise Problem('PLAN_CONFLICT')
             options = plan['options']
             validate(options)
             work = Path(plan['work'])
-        data.pop('reading_page', None)
         # A resumed job publishes a reading link only after rechecking this run.
         data.pop('reading_page', None)
         data.update(state='running', error=None, next_action=None, exit_code=0,

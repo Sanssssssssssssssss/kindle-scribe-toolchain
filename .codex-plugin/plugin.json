@@ -1,6 +1,6 @@
 {
   "name": "kindle-scribe",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "用本机书架查分册、定位章节和跟踪任务，按需查更新、制作 PDF 或原生分册、传书、打标签和归档。",
   "skills": "./skills/",
   "repository": "https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain",
