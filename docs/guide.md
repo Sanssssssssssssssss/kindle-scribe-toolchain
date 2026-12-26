@@ -106,3 +106,27 @@ python $cli library storage --attach $target --init
 | `LIBRARY_OFFLINE` | 接回外置盘，确认书库目录可访问。盘符变了就重新连接 |
 | `LIBRARY_MISMATCH` | 核对磁盘、目录和原标识，切回正确的书库。不要重新生成标识 |
 | `LIBRARY_CONFIG` | 在没有 `KINDLETOOL_HOME` 或 `KINDLETOOL_ROOT` 临时覆盖的会话里操作，检查 `--attach` 参数 |
+
+## 6. 书库保护与 Calibre
+
+3.5 版按 `ready/` 里的实际成品盘点。以下命令默认返回 JSON，都可以加 `--text` 看摘要。单独保留书籍备份，校验清单只能发现差异。
+
+| 命令 | 用途 |
+| --- | --- |
+| `python $cli library audit` | 按作品、版本、文件统计，列出书架漏收的成品。默认只查文件信息，加 `--hashes` 才读取内容，按 SHA-256 找出相同副本。硬链接单独统计 |
+| `python $cli library protect --create` | 核对库存后，首次在 `catalog/protection/` 建立 SHA-256 基线。以后仅在已有书籍内容完整且有新增时写新版。缺书或内容改变时先核对备份 |
+| `python $cli library protect --append` | 快检原有书籍，保留旧摘要，仅为新增书籍计算 SHA-256。参数单独使用。需要完整校验时用 `--deep` |
+| `python $cli library protect` | 日常快检相对路径、大小和修改时间。加 `--deep` 重读全部成品并校验 SHA-256 |
+| `python $cli library index --title '星港'` | 预览 Calibre 目录，加 `--apply` 才生成。此命令和 `audit` 都可省略 `--title` 处理全库 |
+
+安装 Calibre 后，生成的每版独立书目库和 HTML 都放在 `catalog/calibre/`。按作品、版本、格式查找，每个文件有一条原书链接。移动、改名或换盘符后要重新生成。运行 `library overview` 可在书架上打开匹配当前全库的版本目录。目录只存书目信息和链接，默认 Calibre 库保持原样。无需复制个人书库或上传到 Amazon。
+
+**本机打包 EPUB**。沿用第 2 节的 `$pages`，可省略系列和编号。指定编号时需提供系列名。
+
+```powershell
+python $cli library pack --input $pages --title '星港' --author '林舟' --series '群星' --number 1 --direction ltr --text
+```
+
+页图目录或 CBZ 沿用原页序，首图作封面。翻页方向默认 `ltr`，可选 `rtl`。改用 UTF-8 TXT、DOCX 转 EPUB 或在 EPUB 副本上更新书目信息时，去掉 `--direction ltr`。Calibre 回读书目信息后，成品和回执写入 `ready/` 下的新目录，目标已存在时停止。导入 EPUB 时会检查本地资源与阅读顺序，省略系列信息时沿用书中已有的系列。
+
+原厂 Scribe 无法通过 USB 直接阅读 EPUB。明确要在 Scribe 上看漫画时，用原页图执行 `task run --format native` 制作原生分册。

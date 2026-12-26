@@ -88,6 +88,14 @@ def import_native(root, store, path):
     return len(rows)
 
 
+def _include_pdf(status, root, include):
+    by_file = defaultdict(list)
+    for label, entry in checked_index(status, 'pdf', root=root).items():
+        by_file[entry['file']].append(label)
+    for file, entries in by_file.items():
+        include(status['title'], file, entries)
+
+
 def collect(root):
     """Read output metadata only. A stale receipt without a local file is insufficient."""
     ready = (root / 'ready').resolve()
@@ -133,6 +141,21 @@ def collect(root):
     for task in sorted(jobs.glob('*')):
         if not task.is_dir() or task.is_symlink() or task.is_junction():
             continue
+        # A task that reused a custom pipeline directory still owns its verified index.
+        # Follow that receipt only inside this library's job tree.
+        state = task / 'status.json'
+        if state.is_file() and not state.is_symlink():
+            try:
+                status = read_json(state)
+                if 'pdf' in status.get('receipts', {}) and Path(status['pipeline_job']) != task / 'pipeline':
+                    work = Path(status['pipeline_job'])
+                    if (Path(status['job']) != task or not work.is_relative_to(jobs)
+                            or work.resolve() != work or '..' in work.parts
+                            or (work / 'desktop.json').is_symlink()):
+                        raise ValueError('Task references a different library')
+                    _include_pdf(status, root, include)
+            except (Problem, *bad_record):
+                warnings.append(str(state))
         for sub in ('', 'pipeline', 'desktop', 'scribe'):
             directory = task / sub
             if sub and (directory.is_symlink() or directory.is_junction()):
@@ -152,11 +175,7 @@ def collect(root):
                             # Keep direct links and update checks subject to the same evidence as jump links.
                             if Path(status['job']) != task or Path(status['pipeline_job']) != directory:
                                 raise ValueError('Task path mismatch')
-                            by_file = defaultdict(list)
-                            for label, entry in checked_index(status, kind, root=root).items():
-                                by_file[entry['file']].append(label)
-                            for file, entries in by_file.items():
-                                include(status['title'], file, entries)
+                            _include_pdf(status, root, include)
                             continue
                     if not pdf and not (directory / 'build-complete.json').is_file():
                         continue
@@ -177,6 +196,27 @@ def collect(root):
                             include(book['series'], book['file'], book['native_chapters'])
                     except bad_record:
                         warnings.append(f'{proof}#{index}')
+    for receipt in ready.glob('*/EPUB*/book.json'):
+        try:
+            if receipt.is_symlink() or receipt.resolve() != receipt:
+                raise ValueError
+            packed = read_json(receipt, raw=True)
+            name = packed['filename']
+            if (not isinstance(name, str) or Path(name).name != name or ':' in name
+                    or Path(name).suffix.lower() != '.epub' or packed['state'] != 'verified'):
+                raise ValueError
+            book = receipt.parent / name
+            if book.is_symlink() or book.resolve() != book:
+                raise ValueError
+            info = book.stat()
+            if info.st_size != packed['bytes'] or info.st_mtime_ns != packed['mtime_ns']:
+                raise ValueError
+            # Do not turn a generic document or a part number into a chapter.
+            entries = [b[0] for b in packed.get('bookmarks', [])] or ['正文']
+            include(packed['series'] or packed['title'], str(book), entries)
+        except bad_record:
+            warnings.append(str(receipt))
+
     # Older books predate the task receipts. Keep their coverage explicitly approximate.
     for file in sorted(ready.glob('*/*/*.mobi')):
         if file in books or file.is_symlink():

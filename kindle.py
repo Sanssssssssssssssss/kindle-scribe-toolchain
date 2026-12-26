@@ -177,6 +177,15 @@ def main():
         unavailable = storage.check()
         if unavailable:
             return storage.emit(unavailable, sys.argv[1:])
+    if sys.argv[1:3] == ['library', 'audit']:
+        from kindletool.library.audit import main as audit
+        return audit(sys.argv[3:])
+    if sys.argv[1:3] == ['library', 'protect']:
+        from kindletool.library.protect import main as protect
+        return protect(sys.argv[3:])
+    if sys.argv[1:2] == ['library'] and sys.argv[2:3] in (['pack'], ['index']):
+        from kindletool.library.organize import main as organize
+        return organize(sys.argv[2:])
     if sys.argv[1:3] == ['library', 'overview']:
         from kindletool.library.overview import main as run_overview
         return run_overview(sys.argv[3:])
@@ -201,8 +210,8 @@ def main():
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
     doctor.add_argument('--require', choices=('storage', 'desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
-    library = sub.add_parser('library', help='overview 查看本机书架，storage 检查外置盘，其余命令转给 calibredb',
-                             description='用 library overview --help 查看书架选项，library storage --help 查看外置盘选项。其余参数传给项目书库的 calibredb。')
+    library = sub.add_parser('library', help='overview 书架、storage 外置盘、audit 盘点、protect 校验、pack 制书、index 整理书目',
+                             description='library audit 盘点成品，protect 检查基线，pack 制作 EPUB，index 生成独立 Calibre 书目。其他参数转给项目书库的 calibredb。')
     library.add_argument('arguments', nargs=argparse.REMAINDER)
     device = sub.add_parser('device', help='通过 USB 读取容量、传书、备份和移除')
     device.add_argument('arguments', nargs=argparse.REMAINDER)

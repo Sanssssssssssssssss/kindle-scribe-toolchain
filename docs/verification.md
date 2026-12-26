@@ -40,6 +40,7 @@ python -X utf8 scripts/accept.py run --suite --native --work ".preview/native ga
 - `--suite` 还运行单元与集成用例，核对插件身份、技能引用和依赖固定版本。诊断保存在工作目录下的 `unit.log` 与 `plugin.log`。
 - `tests/test_updates.py` 用隔离目录和模拟书目检查追更。重复查询应保留未补卷话，目录失败应保留上次成功基准，停查的作品应跳过联网。真实书库按[查更新说明](../skills/kindle-scribe/references/updates.md)核对范围和未决项。
 - `--native` 使用已装的 KCC、KindleGen、Calibre 和 KindleUnpack。用 6 张自制页检查自然排序、封面、作者、方向与重跑摘要。第二组超预算样本按书脊顺序独立拆图核对。
+- `--native` 还会运行 `scripts/smoke_calibre.py`。它在独立书库用自制 CBZ 和文本打包 EPUB，核对页图、正文、封面、作者、目录、原件摘要和书架链接。缺页、目标冲突及同大小同时间的单字节损坏都必须被拦截。
 - 发布检查先用 skill-creator 的 `quick_validate.py` 校验 `skills/kindle-scribe`，再从干净提交运行 `python scripts/build_release.py --output .preview/release`。解压后独立安装桌面依赖并运行验收。依赖位置可用 `KINDLETOOL_TOOLS` 指定。
 
 ## 换一个 agent 试用
@@ -53,4 +54,4 @@ python scripts/accept.py grade --work ".preview/forward"
 
 评分要求 9 个渲染页按真实数值顺序排列、作者与标题一致、两册为 6 页与 3 页、3 个书签准确。任何一项失败均返回非零。适配其他场景时额外抽测只读查找、读到半册、未授权云端删除、账号成功但实机未确认等决策，按[阅读规则](../skills/kindle-scribe/references/rules.md)评判动作与证据。
 
-[3.2.0 验收记录](verification-v3.2.json)包含 101 项测试、书架与阅读目录联动、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。
+[3.5.0 验收记录](verification-v3.5.json)包含 144 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。

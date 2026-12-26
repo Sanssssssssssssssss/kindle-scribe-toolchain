@@ -1,6 +1,6 @@
 ---
 name: kindle-scribe
-description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找书或管理本机和外置书库，把有权使用的页图做成电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
+description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找书或校验本机和外置书库，生成 Calibre 目录，把有权使用的内容打包成 EPUB、电脑 PDF 或 Kindle Scribe 分册，按需超分、USB 传书、打系列标签或归档已读书。适用于只在电脑准备、暂缓投递以及区分本机和云端的请求。
 ---
 
 # Kindle Scribe
@@ -16,6 +16,8 @@ description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找
 | 迁移书库、外置盘断线或盘符变化 | 先查 `library storage`，按[外置书库](references/setup.md#外置书库)核对目录和标识。挂载失败时暂停读写 | `doctor --require storage`、迁移校验、书架与旧任务复查 |
 | 看书架、继续读、接手其他会话 | `library overview` 取离线摘要，按书名加 `--title` 取分册及 `reading_pages`。需要定位时用对应 `job` 执行 `task locate --chapter` | [书架与目录](references/library.md) 中的本机文件、页码和匹配类型 |
 | 问库存、找资源 | 查本机和缓存，缺书时查明作品、作者、语言和版本。只查找时止于候选 | 列出匹配与缺口 |
+| 盘点、保护书库、建 Calibre 目录 | 按[书库说明](references/library.md#盘点保护和打包)用 `library audit` 盘点、`library protect` 核对基线、`library index` 预览目录 | 报告差异、警告或已生成的目录链接 |
+| 本机打包 EPUB | 用 `library pack` 处理页图、CBZ、UTF-8 TXT、DOCX 或 EPUB | 提供成品和 Calibre 回读回执 |
 | 查更新、追更 | 要同时生成书架用 `library overview --refresh`，只问更新用 [`updates check`](references/updates.md)，两者选一，指定书名可加 `--title`。只看上次全库结果用 `updates last` | 列出可补卷话、上次查询后新发现的内容和未能核对的套数，附报告链接 |
 | 想看、只在本机做好 | 已给页图直接准备。没给文件时先查 `reading find "书名" --local-only`，缺源可用 `reading want "书名" --local-only` 登记 | [漫画流程](references/manga.md) 的本机验收 |
 | 传到设备、打标签 | 在明确要求的范围内分别执行安装和分类。一次只运行一个 MTP 命令 | USB 回读、账号关联、实机显示分别报告 |

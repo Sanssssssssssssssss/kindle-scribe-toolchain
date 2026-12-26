@@ -86,14 +86,16 @@ def _pending(data):
 
 def render(data):
     n = data['counts']
-    label = '本机漫画书架' + (' / ' + data['title'] if data['title'] else '')
+    label = '本机书架' + (' / ' + data['title'] if data['title'] else '')
+    catalog = data.get('catalogue')
+    all_books = link(catalog['report'], f"查看全部版本 · {catalog['files']} 个文件") if catalog else ''
     stamp = data['generated_at'][:16].replace('T', ' ')
     cards = ''.join(_card(row) for row in data['series'])
     hint = ('没有匹配的系列。' if data['title'] else '还没有已登记的本机漫画。将制作任务放在 reading/jobs 下，完成后重新生成书架。')
     if not cards:
         cards = '<p>' + hint + '</p>'
     return HEADER + f"""<header><small>KINDLE SCRIBE　/　{stamp}</small><h1>{text(label)}</h1>
-<p>{n['series']} 套　·　PDF {n['pdf']} 册　·　原生分册 {n['native']} 本　·　{size(n['bytes'])}</p></header>
+<p>{n['series']} 套　·　PDF {n['pdf']} 册　·　原生分册 {n['native']} 本　·　EPUB {n.get('epub', 0)} 本　·　{size(n['bytes'])}</p>{all_books}</header>
 {_pending(data)}<p class="hint">书架显示本机文件和最近一次手动查询。待复查表示本机范围、绑定或记录版本有变化。查新日期见各书。</p>
 <div id="controls" hidden><input id="query" type="search" placeholder="搜索书名或译名" aria-label="搜索书名或译名">
 <select id="scope" aria-label="筛选书籍"><option value="all">全部系列</option><option value="pdf">电脑 PDF</option>
@@ -104,7 +106,7 @@ def render(data):
 
 HEADER = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>本机漫画书架 · Kindle Scribe</title><style>
+<title>本机书架 · Kindle Scribe</title><style>
 *{box-sizing:border-box}body{background:#f4f5ef;color:#173630;margin:auto;max-width:1140px;
 padding:32px 4%;font:16px/1.6 'Segoe UI','Microsoft YaHei',sans-serif;overflow-wrap:anywhere}
 header{border-top:4px solid #076d5c;padding:20px 0 4px}h1{font-size:clamp(27px,4vw,40px);margin:4px 0;line-height:1.3}
