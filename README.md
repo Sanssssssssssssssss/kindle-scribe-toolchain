@@ -16,6 +16,7 @@
   <a href="#先在电脑上试读">先在电脑上试读</a> &nbsp;·&nbsp;
   <a href="#交给-codex">交给 Codex</a> &nbsp;·&nbsp;
   <a href="./docs/guide.md">使用手册</a> &nbsp;·&nbsp;
+  <a href="./docs/guide.md#5-把书库放在外置盘">外置书库</a> &nbsp;·&nbsp;
   <a href="./skills/kindle-scribe/references/setup.md">Scribe 配置</a> &nbsp;·&nbsp;
   <a href="./docs/optimization.md">超分实测</a>
 </p>

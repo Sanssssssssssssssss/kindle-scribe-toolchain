@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 
 from kindletool.comics.upscale import ENGINES
-from kindletool.paths import ROOT
+from kindletool.paths import ROOT, library_path
+from kindletool.library import storage
 from .errors import Problem, classify
 from .navigation import locate
 from .progress import snapshot, watch
@@ -20,7 +21,7 @@ def parser():
     top = Parser(prog='kindle.py task', description=__doc__, allow_abbrev=False)
     actions = top.add_subparsers(dest='action', required=True)
     listing = actions.add_parser('list', help='列出本机任务及待处理事项', allow_abbrev=False)
-    listing.add_argument('--root', type=Path, default=ROOT / 'reading' / 'jobs')
+    listing.add_argument('--root', type=library_path, default=ROOT / 'reading' / 'jobs')
     listing.add_argument('--title')
     listing.add_argument('--limit', type=int, default=20)
     listing.add_argument('--json', action='store_true')
@@ -30,7 +31,7 @@ def parser():
                             ('status', '读取最后的任务快照'), ('watch', '等待执行结束，按变化显示'),
                             ('locate', '按目录项查各版本分册')]:
         sub = actions.add_parser(name, help=help_text, allow_abbrev=False)
-        sub.add_argument('--job', required=True, type=Path, help='任务目录')
+        sub.add_argument('--job', required=True, type=library_path, help='任务目录')
         view = sub.add_mutually_exclusive_group()
         view.add_argument('--json', action='store_true', help='标准输出为单份 JSON（默认）')
         view.add_argument('--text', action='store_true', help='终端交付单')
@@ -42,9 +43,9 @@ def parser():
             continue
         # Leave unspecified options unset so existing plans cannot absorb new flags.
         group = sub.add_argument_group('只在创建任务时指定')
-        group.add_argument('--input', type=Path)
-        group.add_argument('--from-job', type=Path, help='复用已有 manga pipeline 目录，沿用处理参数')
-        group.add_argument('--selection', type=Path)
+        group.add_argument('--input', type=library_path)
+        group.add_argument('--from-job', type=library_path, help='复用已有 manga pipeline 目录，沿用处理参数')
+        group.add_argument('--selection', type=library_path)
         group.add_argument('--title')
         group.add_argument('--author', action='append')
         group.add_argument('--format', choices=['pdf', 'native', 'both'])
@@ -150,7 +151,7 @@ def main(argv):
             from .runner import execute
             data = execute(job, args.action, options(args), mode)
     except (Exception, KeyboardInterrupt) as exc:
-        data = {'schema_version': 1, **classify(exc, 'cli').outcome()}
+        data = storage.check() or {'schema_version': 1, **classify(exc, 'cli').outcome()}
     if args and args.text:
         show(data)
     else:

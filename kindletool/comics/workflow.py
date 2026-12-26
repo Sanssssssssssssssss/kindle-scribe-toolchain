@@ -21,7 +21,7 @@ if not __package__:
 
 from kindletool.comics.bundles import build, prepare_source, read_json, write_json
 from kindletool.library.catalog import natural_key
-from kindletool.paths import CODE_ROOT, ROOT, TOOLS
+from kindletool.paths import CODE_ROOT, ROOT, TOOLS, library_path, relocate
 from kindletool.library.reading import ebook_name
 from kindletool.comics.upscale import ENGINES
 
@@ -35,14 +35,14 @@ def digest(path):
 
 
 def read_profile(job):
-    profile = read_json(job / 'workflow.json')
+    profile = read_json(job / 'workflow.json', raw=True)
     if not isinstance(profile, dict):
         raise ValueError('The job plan must be a JSON object.')
     fields = {key: value for key, value in profile.items() if key != 'source_hash'}
     if (not profile.get('chapters') or profile.get('operation') != 'add' or
             sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest() != profile.get('source_hash')):
         raise ValueError('The planned inputs or conversion options changed. Use a new job directory.')
-    return profile
+    return relocate(profile)
 
 
 def extract_archive(source, destination, max_bytes=4 * 1024**3):
@@ -250,11 +250,14 @@ def plan(args):
     saved = read_profile(job) if previous.exists() else None
     if not saved or 'input' in saved:
         profile['input'] = str(source)
-    profile['source_hash'] = sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
     if saved:
+        # Its original digest binds the downstream receipts. Compare every live field
+        # with the already verified, relocated plan before reusing that digest.
+        profile['source_hash'] = saved['source_hash']
         if saved != profile:
             raise ValueError('The task configuration or source files changed. Use a new job directory.')
     else:
+        profile['source_hash'] = sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
         allowed = {'.pipeline.lock'}
         if getattr(args, 'action', None) == 'fetch':
             allowed.update({'fetch.json', 'downloads'})
@@ -368,10 +371,12 @@ def checked_build(job, profile=None, *, verify_files=False):
         raise ValueError('Complete the build before installing books.')
     receipt = read_json(finish)
     results = job / 'build-results.json'
+    payload = results.read_bytes()
     if 'results_sha256' in receipt and (receipt['source_hash'] != profile['source_hash']
-            or digest(results) != receipt['results_sha256']):
+            or sha256(payload).hexdigest() != receipt['results_sha256']):
         raise ValueError('The build receipt no longer matches the plan or the book list.')
-    books = read_json(results)
+    # Parse exactly the bytes that were checked, then expose their current locations.
+    books = relocate(json.loads(payload.decode('utf-8-sig')))
     expected = [f'local/{c["number"]:05d}/{c["label"]}' for c in profile['chapters']]
     paths = [source['path'] for book in books for source in book['source_books']]
     if (not books or len(books) != receipt['books'] or len(expected) != receipt['source_files']
@@ -571,8 +576,8 @@ def main(arguments=None):
     actions = parser.add_subparsers(dest='action', required=True)
     for name in ('plan', 'prepare'):
         create = actions.add_parser(name, help='Plan local files' if name == 'plan' else 'Prepare a local edition')
-        create.add_argument('--input', type=Path, required=True)
-        create.add_argument('--selection', type=Path, help='Ordered JSON list of folders and inclusive page ranges')
+        create.add_argument('--input', type=library_path, required=True)
+        create.add_argument('--selection', type=library_path, help='Ordered JSON list of folders and inclusive page ranges')
         plan_options(create, True)
         if name == 'prepare':
             create.add_argument('--format', choices=('pdf', 'native'), default='pdf')
@@ -593,7 +598,7 @@ def main(arguments=None):
         if action in ('run', 'fetch'):
             command.add_argument('--install', action='store_true')
             command.add_argument('--tags', action='store_true')
-        command.add_argument('--job', type=Path, required=True)
+        command.add_argument('--job', type=library_path, required=True)
     args = parser.parse_args(arguments)
     job = args.job.resolve()
     if getattr(args, 'workers', 1) < 1 or getattr(args, 'image_workers', 1) < 1:

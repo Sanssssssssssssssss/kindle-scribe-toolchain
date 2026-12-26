@@ -4,11 +4,18 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from kindletool import paths
+
 
 def load(path):
     if not path.exists():
         return {'schema_version': 1, 'books': []}
-    return json.loads(path.read_text(encoding='utf-8-sig'))
+    registry = json.loads(path.read_text(encoding='utf-8-sig'))
+    for book in registry.get('books', []):
+        for key in ('file', 'archive'):
+            if key in book:
+                book[key] = paths.relocate(book[key])
+    return registry
 
 
 def merge(path, books, **metadata):

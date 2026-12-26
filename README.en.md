@@ -16,6 +16,7 @@
   <a href="#try-it-on-your-pc">Try it on your PC</a> &nbsp;·&nbsp;
   <a href="#use-it-with-codex">Use it with Codex</a> &nbsp;·&nbsp;
   <a href="./docs/guide.en.md">User guide</a> &nbsp;·&nbsp;
+  <a href="./docs/guide.en.md#5-use-an-external-drive">External drives</a> &nbsp;·&nbsp;
   <a href="./skills/kindle-scribe/references/setup.md">Scribe setup</a> &nbsp;·&nbsp;
   <a href="./docs/optimization.md">Upscaling benchmarks</a>
 </p>

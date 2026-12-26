@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 CODE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE))
-from kindletool.paths import CONFIG, ROOT, TOOLS
+from kindletool.paths import CONFIG, ROOT, TOOLS, settings
 
 
 def run(command, log, cwd=None):
@@ -144,6 +144,15 @@ def main():
     if features - {'comics', 'account', 'upscale', 'realcugan', 'realesrgan', 'legacy', 'kc', 'desktop'}:
         parser.error('Unknown dependency feature.')
     data = args.data_root.expanduser().resolve()
+    from kindletool.library.storage import check
+    def check_config():
+        config = settings()
+        if config.get('library_id') is not None and (
+                data != ROOT or Path(config['data_root']).resolve() != data or check()):
+            parser.error('Check the attached library with kindle.py library storage before updating this installation.')
+        return config
+
+    check_config()
     override = args.tools_root or os.environ.get('KINDLETOOL_TOOLS')
     tools = Path(override).expanduser().resolve() if override else (TOOLS if data == ROOT else data / '.tools')
     tools.mkdir(parents=True, exist_ok=True)
@@ -171,7 +180,7 @@ def main():
         if row['feature'] in features:
             print('Checking ' + row['name'] + ' archive...', flush=True)
             receipts.append(install_archive(row, tools))
-    configuration = json.loads(CONFIG.read_text(encoding='utf-8')) if CONFIG.exists() else {}
+    configuration = check_config()
     configuration.update(data_root=str(data), tools_root=str(tools), code_root=str(CODE), runtime_python=str(runtime))
     if args.site:
         configuration['amazon_site'] = args.site

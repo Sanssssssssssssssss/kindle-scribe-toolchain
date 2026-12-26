@@ -15,6 +15,7 @@ from time import monotonic, sleep
 import unicodedata
 from uuid import uuid4
 
+from kindletool import paths
 from kindletool.library.catalog import NUMBERED, book_title, natural_key
 
 
@@ -150,9 +151,17 @@ class ReadingQueue:
         self.inventory_path = directory / 'inventory.json'
         self.state = (json.loads(self.state_path.read_text(encoding='utf-8'))
                       if self.state_path.is_file() else {'want': [], 'finished': []})
+        # Device paths and backup IDs identify the original Kindle and stay verbatim.
         for item in self.state['want']:
+            for key in ('source_file', 'staged_file', 'source_candidates'):
+                if key in item:
+                    item[key] = paths.relocate(item[key])
             if item.get('status') in ('sent', 'on_device'):
                 track_device_paths(self.state, item.get('device_id'), item.get('device_paths'))
+        for job in self.state.get('finished', []):
+            for book in job.get('books', []):
+                if 'backup' in book:
+                    book['backup'] = paths.relocate(book['backup'])
         self.inventory = None
         self.connection_error = None
 

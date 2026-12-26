@@ -81,3 +81,24 @@ The default output is one JSON document on stdout. Use `--text` for a terminal s
 | `recovery/` | Archived books and readable sidecars |
 
 Keep the data directory when upgrading. Replace the code and check the paths and dependencies with `doctor`. If you installed a copied skill, rerun setup with `--install-skill`. Reports and logs can expose personal titles, file paths and device information. Keep them local. See the [contributing guide](../CONTRIBUTING.md) for the verification workflow.
+
+## 5. Use an external drive
+
+1. Let active jobs finish. Run `python $cli library storage` to find the library, tools and available disk space. Record the series and file counts from `python $cli library overview --text`.
+2. Under `data_root`, copy any existing `inbox`, `ready`, `reading`, `catalog`, `library`, `recovery` and any `.preview` folders used by older jobs into one new directory. Preserve relative paths and modification times. Compare each file’s SHA-256 digest. Keep the code and `tools_root` on the PC. Include `.kindle-library-id` if present.
+3. `--attach` points the local tools at the copy. **Use `--init` only when attaching a verified library without an ID for the first time.** These commands create the ID.
+
+```powershell
+$target = Read-Host 'Full path to the library root on the external drive'
+python $cli library storage --attach $target --init
+```
+
+**If the library already has an ID or the drive letter changed**, set `$target` to its current root and run `python $cli library storage --attach $target`. Keep the original ID. On a new computer or after losing your settings, append `--previous-root 'D:\Old Library'` with the original root from your receipts. Repeat for additional roots. The old drive can stay offline.
+
+Run `python $cli doctor --require storage` and check the new path and `storage.protected=true`. Rebuild the shelf with `python $cli library overview --text`. Compare the series and file counts, open a book and inspect an older job before removing verified originals. The tool maps library paths in old receipts when reading them. Resume with the new `job` path. Inputs outside the library must remain accessible at their original locations.
+
+| Error code | Recovery |
+| --- | --- |
+| `LIBRARY_OFFLINE` | Reconnect the drive and check that the directory is accessible. Reattach if its letter changed |
+| `LIBRARY_MISMATCH` | Check the drive, directory and original ID. Select the correct library and keep its ID intact |
+| `LIBRARY_CONFIG` | Use a session without `KINDLETOOL_HOME` or `KINDLETOOL_ROOT` overrides and check the `--attach` argument |
