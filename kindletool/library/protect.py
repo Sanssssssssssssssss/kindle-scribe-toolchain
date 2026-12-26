@@ -49,25 +49,35 @@ def _current(directory):
         return None, {}
     # iterdir surfaces I/O errors instead of treating an unreadable store as empty.
     names = sorted(p for p in directory.iterdir() if p.suffix.lower() == '.json')
-    if not names:
-        return None, {}
-    # Refuse to silently fall back to an older baseline after a rename or gap.
+    previous, books = None, {}
+    # A valid latest file does not establish that its predecessors still exist
+    # intact. Check the small manifests in sequence without reopening any books.
     for seq, path in enumerate(names, 1):
         match = NAME.fullmatch(path.name)
-        if not match or int(match[1]) != seq or not _checked(path):
-            raise Problem('VERIFY_FAILED', reason='baseline_invalid')
+        try:
+            if not match or int(match[1]) != seq or not _checked(path):
+                raise ValueError('Invalid manifest sequence')
+            books = _read_manifest(path, match, previous, books)
+        except (ValueError, RecursionError) as exc:
+            raise Problem('VERIFY_FAILED', reason='baseline_invalid', manifest=path.name) from exc
+        previous = path
+    return previous, books
+
+
+def _read_manifest(path, match, previous, books):
     raw = path.read_bytes()
     if sha256(raw).hexdigest() != match[3]:
-        raise Problem('VERIFY_FAILED', reason='baseline_invalid')
+        raise ValueError('Invalid manifest digest')
     record = json.loads(raw)
     if (not isinstance(record, dict) or type(record.get('schema_version')) is not int
             or record['schema_version'] != 1 or record.get('algorithm') != 'sha256'
             or record.get('scope') != 'ready' or record.get('created_at') != match[2]
-            or record.get('previous') != (names[-2].name if len(names) > 1 else None)
+            or record.get('previous') != (previous.name if previous else None)
             or not isinstance(record.get('books'), dict) or not record['books']
-            or not all(_valid_entry(k, v) for k, v in record['books'].items())):
-        raise Problem('VERIFY_FAILED', reason='baseline_invalid')
-    return path, record['books']
+            or not all(_valid_entry(k, v) for k, v in record['books'].items())
+            or any(record['books'].get(k) != v for k, v in books.items())):
+        raise ValueError('Invalid manifest or previous evidence changed')
+    return record['books']
 
 
 def _valid_entry(name, data):
@@ -130,6 +140,23 @@ def _new_book(path, metadata):
     return dict(metadata, sha256=audit._digest(path, info))
 
 
+def _snapshot(scan):
+    return {row['relative_path']: (row['size'], row['mtime_ns'], row.get('hardlink_of'))
+            for row in scan['files']}
+
+
+def _conflicting_links(scan, books):
+    # Multiple names for one physical file cannot have different content.
+    names = {row['path']: row['relative_path'] for row in scan['files']}
+    conflicts = set()
+    for row in scan['files']:
+        if target := row.get('hardlink_of'):
+            first, alias = names[target], row['relative_path']
+            if books[first]['sha256'] != books[alias]['sha256']:
+                conflicts.update((first, alias))
+    return sorted(conflicts)
+
+
 def _compare(root, previous, expected, *, create, deep, append, progress):
     scan = audit.collect(root, hashes=deep, progress=progress)
     if issue := storage.check():
@@ -180,13 +207,23 @@ def _compare(root, previous, expected, *, create, deep, append, progress):
             counts['hashed'] += 1
         books = merged
         reply = f'已快检原有 {len(expected)} 本，保留原摘要。已为新增 {len(added)} 本计算 SHA-256。'
-    if (create or append) and (added or not previous):
-        # Check every file again after a long hashing pass, without hashing twice.
+    publish = (create or append) and (added or not previous)
+    if deep or publish:
+        # A long verification can outlive a transfer or a baseline replacement,
+        # even when this command is only checking an existing manifest.
         fresh = audit.collect(root)
         if issue := storage.check():
             return issue
-        if fresh['state'] != 'completed' or _rows(fresh, False) != _rows(scan, False):
+        if fresh['state'] != 'completed' or _snapshot(fresh) != _snapshot(scan):
             return _failed('scan_changed', '盘点时文件发生变化，请等写入结束后重新校验。')
+        if not publish and _current(_store(root))[0] != previous:
+            return _failed('baseline_changed', '校验期间基线发生变化，请核对清单后重新检查。')
+    if scan['counts']['hardlinks']:
+        conflicts = _conflicting_links(scan, books if deep or append else expected)
+        if conflicts:
+            return _failed('changed', '同一文件的硬链接摘要不一致，请运行 library protect --deep 复核。',
+                           warnings=conflicts, **details)
+    if publish:
         directory = _store(root, create=True)
         lock = directory / '.create.lock'
         _checked(lock)
@@ -220,6 +257,8 @@ def run(root, *, create=False, deep=False, append=False, progress=None):
             return issue
         if isinstance(exc, (ValueError, RecursionError)) or isinstance(exc, Problem) and exc.code == 'VERIFY_FAILED':
             reason = exc.context.get('reason', 'baseline_invalid') if isinstance(exc, Problem) else 'baseline_invalid'
+            if isinstance(exc, Problem) and (name := exc.context.get('manifest')):
+                return _failed(reason, '请核对受损的历史清单并从独立备份恢复。', warnings=[name])
             return _failed(reason, '基线目录或清单异常，请检查目录、链接和清单内容。')
         return enrich(dict(schema_version=1, **classify(exc, 'protect').outcome()), stage='protect')
 

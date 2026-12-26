@@ -96,6 +96,29 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'AUTHOR_RECORD_INVALID')
         self.assertFalse(list(self.root.rglob('metadata.db')))
 
+    def test_modified_old_catalogue_is_never_used_for_an_addition(self):
+        import json
+        from hashlib import sha256
+        ready = self.root / 'ready'
+        ready.mkdir()
+        (ready / 'Old #1.txt').write_text('one')
+        audit, fp = index._inventory(self.root, None)
+        folder = self.root / 'catalog/calibre' / fp[:16]
+        (folder / 'db').mkdir(parents=True)
+        db = folder / 'db/metadata.db'
+        db.write_bytes(b'user edited database')
+        (folder / 'index.html').write_bytes(b'original HTML')
+        info = dict(fingerprint=fp, keys=[audit['files'][0]['key']], counts={'files': 1},
+                    database=sha256(b'original db').hexdigest(), html=sha256(b'original HTML').hexdigest())
+        (folder / 'manifest.json').write_text(json.dumps(info))
+        (ready / 'New.txt').write_text('two')
+        rows = index._inventory(self.root, None)[0]['files']
+        pending, seed = index._seed(folder.parent, rows, self.root)
+        self.assertEqual(len(pending), 2)
+        self.assertFalse(seed)
+        self.assertEqual(db.read_bytes(), b'user edited database')
+        self.assertFalse((self.root / 'seed.db').exists())
+
     def test_file_change_during_index_blocks_publication(self):
         ready = self.root / 'ready'
         ready.mkdir()
@@ -113,7 +136,8 @@ class OrganizeTests(unittest.TestCase):
                 (db / 'metadata.db').write_bytes(b'fixture')
                 rows = json.loads(args[-2].read_text(encoding='utf-8'))
                 self.record = dict(identifiers={'scribe': rows[0]['key']}, series=rows[0]['title'],
-                                   tags=['MOBI'], authors='林舟', formats=[], comments=book.as_uri())
+                                   title=book.stem, tags=['MOBI'], authors='林舟', formats=[],
+                                   comments=f'<a href="{book.as_uri()}">原书</a>')
                 return ''
             book.write_bytes(b'new bytes')
             return json.dumps([self.record])

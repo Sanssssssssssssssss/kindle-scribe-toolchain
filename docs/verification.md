@@ -54,4 +54,17 @@ python scripts/accept.py grade --work ".preview/forward"
 
 评分要求 9 个渲染页按真实数值顺序排列、作者与标题一致、两册为 6 页与 3 页、3 个书签准确。任何一项失败均返回非零。适配其他场景时额外抽测只读查找、读到半册、未授权云端删除、账号成功但实机未确认等决策，按[阅读规则](../skills/kindle-scribe/references/rules.md)评判动作与证据。
 
-[3.5.2 验收记录](verification-v3.5.json)包含 146 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。
+## 书目刷新性能
+
+运行 `python scripts/benchmark_library.py --books 240 --additions 3`。脚本在独立临时目录生成 240 份文本，先建库和复用一次，再逐次添加一本。每次核对全部链接，结束时复查旧数据库摘要。需要 Calibre。
+
+同机使用相同脚本对照 3.5.2 和本轮增量实现。下表记录单轮耗时，单位为秒。首建包含 Calibre 启动时间。模拟文本无法代表大部头 PDF 或外接盘的读取速度。
+
+| 实现 | 首建 | 库存不变 | 三次各加一本 | 加书中位数 |
+| --- | ---: | ---: | --- | ---: |
+| 3.5.2 | 24.671 | 0.913 | 23.191 / 23.059 / 19.331 | 23.059 |
+| 增量刷新 | 25.982 | 1.074 | 7.181 / 7.893 / 7.122 | 7.181 |
+
+两轮都核对了最终 243 个链接和 4 个目录快照。增量刷新分别沿用 240、241、242 条记录。首建和库存不变两项在这轮略慢。
+
+[3.5.3 验收记录](verification-v3.5.json)包含 157 项测试、书架跳转、Calibre 书目、EPUB 打包、损坏恢复、桌面 PDF 和原生转换结果。历史对照见 [3.4.0](verification-v3.4.json)、[3.3.0](verification-v3.3.json)、[3.2.0](verification-v3.2.json)、[3.1.0 记录](verification-v3.1.json)、 [3.0.0 记录](verification-v3.json)、[2.2.1 数据](verification.json)、[性能与限制](optimization.md)和 [2.1.0 记录](history/v2.1.0/verification.md)。

@@ -128,9 +128,24 @@ def _structure(archive):
             target = _resource(name, href)
             if target is not None and target not in resources:
                 raise ValueError('unlisted image')
+    return doc
 
 
-def _readback(temp, book, metadata, images):
+def _check_cover(cover, required):
+    from PIL import Image
+    if not cover.is_file() and not required:
+        return False
+    try:
+        # ebook-meta can export a nonempty file even when the image is unreadable.
+        with Image.open(cover) as image:
+            image.load()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise Problem('VERIFY_FAILED', reason='epub_cover') from exc
+    return True
+
+
+def _readback(temp, book, metadata, images, original):
+    from kindletool.comics.epub import author_names
     # Read through another implementation, independently of the writer.
     opf, cover = temp / 'readback.opf', temp / 'cover'
     run_calibre(temp / 'profile', 'ebook-meta', book, '--to-opf', opf, '--get-cover', cover)
@@ -143,24 +158,27 @@ def _readback(temp, book, metadata, images):
         series = metadata['series']
         number = metadata['number']
         if (doc.findtext('.//{*}title') != metadata['title']
-                or ' & '.join(authors) != metadata['author']
+                or authors != author_names(metadata['author'])
                 or (series and tags.get('calibre:series') != series)
                 or (number is not None and float(tags.get('calibre:series_index', 'nan')) != number)):
-            raise Problem('VERIFY_FAILED', reason='metadata')
-        # A copied EPUB can already carry a series. Keep the receipt and location in sync.
-        if not images and not series and tags.get('calibre:series'):
+            raise Problem('VERIFY_FAILED', reason='epub_metadata')
+        metadata['author'] = ' & '.join(authors)
+        # A renamed series can retain the old book's index. Calibre also defaults an
+        # absent index to 1, which must not turn every unnumbered book into volume 1.
+        if original is not None and tags.get('calibre:series'):
             metadata['series'] = tags['calibre:series']
-            if 'calibre:series_index' in tags:
-                value = float(tags['calibre:series_index'])
+            if number is None and (original.find('.//{*}meta[@name="calibre:series_index"]') is not None
+                                   or original.find('.//{*}meta[@property="group-position"]') is not None):
+                value = float(tags.get('calibre:series_index', 'nan'))
                 if not math.isfinite(value) or value < 0:
-                    raise ValueError('invalid series number')
+                    raise Problem('VERIFY_FAILED', reason='epub_metadata')
                 metadata['number'] = value
     except (BadZipFile, ET.ParseError, ValueError, KeyError, FileNotFoundError) as exc:
-        raise Problem('VERIFY_FAILED', reason='readback') from exc
-    found = cover.is_file() and cover.stat().st_size > 0
-    if images and not found:
-        raise Problem('VERIFY_FAILED', reason='cover')
-    return found
+        raise Problem('VERIFY_FAILED', reason='epub_readback') from exc
+    has_cover = original is not None and (
+        original.find('.//{*}meta[@name="cover"]') is not None
+        or any('cover-image' in item.get('properties', '').split() for item in original.findall('.//{*}item')))
+    return _check_cover(cover, images or has_cover)
 
 
 def _convert(temp, source, output, args):
@@ -179,7 +197,7 @@ def _convert(temp, source, output, args):
                 raise Problem('INPUT_CHANGED')
         result = build(pages, output, title=args.title, author=args.author, series=args.series,
                        number=args.number, direction=args.direction or 'ltr')
-        return result, True
+        return result, None
 
     fmt = source.suffix.lower()
     if fmt not in ('.txt', '.docx', '.epub') or not source.is_file():
@@ -197,10 +215,11 @@ def _convert(temp, source, output, args):
         flags.extend(['--series', args.series])
     if args.number is not None:
         flags.extend(['--index' if fmt == '.epub' else '--series-index', str(args.number)])
+    original_package = None
     if fmt == '.epub':
         try:
             with ZipFile(copy) as original_book:
-                _structure(original_book)
+                original_package = _structure(original_book)
         except (ValueError, RuntimeError, KeyError, ET.ParseError, BadZipFile) as exc:
             raise Problem('INVALID_INPUT', reason='epub_structure') from exc
         copy.rename(output)
@@ -213,10 +232,16 @@ def _convert(temp, source, output, args):
             except UnicodeError as exc:
                 raise Problem('INPUT_FORMAT', reason='utf8') from exc
             flags.extend(['--input-encoding', 'utf-8'])
+        if '&&' in args.author:
+            # Calibre's EPUB 2 reader splits a literal ampersand into two authors.
+            flags.extend(['--epub-version', '3'])
         run_calibre(temp / 'profile', 'ebook-convert', copy, output, *flags)
+        if args.number == 0:
+            # ebook-convert skips zero; ebook-meta can explicitly write the prequel index.
+            run_calibre(temp / 'profile', 'ebook-meta', output, '--index', '0')
     if digest(source) != original:
         raise Problem('INPUT_CHANGED')
-    return dict(sha256=digest(output), bytes=output.stat().st_size, input_sha256=original), False
+    return dict(sha256=digest(output), bytes=output.stat().st_size, input_sha256=original), original_package
 
 
 def _target(root, metadata):
@@ -232,17 +257,21 @@ def _target(root, metadata):
 
 
 def pack(root, args):
+    from kindletool.comics.epub import author_names
     from kindletool.comics.workflow import digest
     if not args.input.exists():
         raise Problem('INPUT_MISSING')
     if args.input.is_symlink() or args.input.is_junction():
         raise Problem('INVALID_INPUT', reason='link')
     source = args.input.resolve(strict=True)
-    for value in (args.title, args.series, args.author):
-        if value and (not value.strip() or value.startswith('-') or any(ord(c) < 32 for c in value)):
+    for key in ('title', 'series', 'author'):
+        value = getattr(args, key)
+        if value and (not value.strip() or value.lstrip().startswith('-') or any(ord(c) < 32 for c in value)):
             raise Problem('INVALID_OPTIONS', '书名、系列名及作者需要有效文字。')
+        setattr(args, key, ' '.join(value.split()))
     if not args.title or not args.author:
         raise Problem('INVALID_OPTIONS', '请给出书名和作者。')
+    author_names(args.author)
     if args.number is not None and (not args.series or not math.isfinite(args.number) or args.number < 0):
         raise Problem('INVALID_OPTIONS', '系列编号需为非负数，且需要系列名。')
     name = ebook_name(args.title) + '.epub'
@@ -250,15 +279,16 @@ def pack(root, args):
     target = _target(root, meta)
     if source.is_dir() and any(p.is_relative_to(source) for p in (target, root / 'catalog' / 'staging')):
         raise Problem('INVALID_OPTIONS', '请将输入页图与成品目录分开。')
-    if ((args.series or source.is_dir() or source.suffix.lower() != '.epub')
+    if ((args.number is not None or source.is_dir() or source.suffix.lower() != '.epub')
             and (target.exists() or target.is_symlink() or target.is_junction())):
         raise Problem('OUTPUT_CONFLICT', path=str(target))
     with TemporaryDirectory(dir=directory(root, 'catalog', 'staging')) as tempdir:
         temp = Path(tempdir)
         stage = directory(temp, 'edition')
         book = stage / name
-        result, images = _convert(temp, source, book, args)
-        cover = _readback(temp, book, meta, images)
+        result, original = _convert(temp, source, book, args)
+        images = 'pages' in result
+        cover = _readback(temp, book, meta, images, original)
         if digest(book) != result['sha256']:
             raise Problem('VERIFY_FAILED', reason='digest')
         receipt = dict(schema_version=1, state='verified', **meta, **result, filename=name,

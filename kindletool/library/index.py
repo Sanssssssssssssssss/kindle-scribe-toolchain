@@ -3,10 +3,11 @@ from hashlib import file_digest, sha256
 from html import escape
 import json
 import os
+import re
 from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
-from urllib.parse import quote
+from tempfile import TemporaryDirectory, gettempdir
+from urllib.parse import quote, unquote
 
 from kindletool.tasks.errors import Problem
 from .audit import collect
@@ -37,8 +38,8 @@ def _saved_authors(root, rows):
         raise Problem('AUTHOR_RECORD_INVALID') from exc
 
 
-def _inventory(root, title):
-    audit = collect(root, title=title)
+def _inventory(root, title, classified=None):
+    audit = collect(root, title=title, classified=classified)
     if audit['state'] != 'completed' or audit['warnings']:
         raise Problem('LIBRARY_CHANGED', reason='incomplete_audit', warnings=len(audit['warnings']))
     if not audit['files']:
@@ -46,9 +47,65 @@ def _inventory(root, title):
     _saved_authors(root, audit['files'])
     for row in audit['files']:
         row['key'] = sha256(row['relative_path'].encode()).hexdigest()
-    payload = json.dumps(audit['files'], ensure_ascii=False, sort_keys=True)
-    fingerprint = sha256(('calibre-v1\n' + payload).encode()).hexdigest()
-    return audit, fingerprint
+    return audit, _fingerprint(audit['files'])
+
+
+def _fingerprint(rows):
+    payload = json.dumps(rows, ensure_ascii=False, sort_keys=True)
+    return sha256(('calibre-v1\n' + payload).encode()).hexdigest()
+
+
+def _seed(parent, rows, temp):
+    """Select an intact subset without opening the user's old Calibre database for writes."""
+    candidates = []
+    for folder in parent.iterdir():
+        if len(folder.name) != 16 or not all(c in '0123456789abcdef' for c in folder.name):
+            continue
+        try:
+            if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
+                continue
+            meta = folder / 'manifest.json'
+            if not meta.is_symlink() and meta.is_file():
+                candidates.append((meta.stat().st_mtime_ns, folder))
+        except OSError:
+            continue
+    # Bound metadata reads even when a long-lived library has many snapshots.
+    for _, folder in sorted(candidates, reverse=True)[:8]:
+        try:
+            info = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+            if 'keys' in info:
+                previous = set(info['keys'])
+            else:
+                # 3.5.0–3.5.2 stored the relative file names only in the verified HTML.
+                # Use them as opaque IDs, never as paths to open.
+                page = folder / 'index.html'
+                if _digest(page) != info['html']:
+                    continue
+                hrefs = re.findall(r'<a\s[^>]*?href="\.\./\.\./\.\./ready/([^"]+)"', page.read_text(encoding='utf-8'))
+                previous = {sha256(unquote(h).encode()).hexdigest() for h in hrefs}
+            if len(previous) != info['counts']['files']:
+                continue
+            if not 0 < len(previous) < len(rows):
+                continue
+            subset = [r for r in rows if r['key'] in previous]
+            if len(subset) != len(previous):
+                continue
+            fingerprint = _fingerprint(subset)
+            if info['fingerprint'] != fingerprint or folder.name != fingerprint[:16]:
+                continue
+            source = folder / 'db' / 'metadata.db'
+            if (_digest(source) != info['database'] or _digest(folder / 'index.html') != info['html']
+                    or any(source.with_name(source.name + ext).exists() for ext in ('-journal', '-wal'))):
+                continue
+        except (Problem, OSError, TypeError, KeyError, ValueError):
+            # A stale, edited or pre-upgrade snapshot is not a trusted seed.
+            continue
+        seed = temp / 'seed.db'
+        shutil.copyfile(source, seed)
+        if _digest(seed) != info['database']:
+            raise Problem('LIBRARY_CHANGED', reason='seed_copy')
+        return [r for r in rows if r['key'] not in previous], [seed]
+    return rows, []
 
 
 def _request(rows):
@@ -90,8 +147,9 @@ def _check(rows, data):
         for row in rows:
             record = by_key[row['key']]
             if (record['formats'] or record['series'] != row['title']
+                    or record['title'] != row.get('book_title', Path(row['path']).stem)
                     or row['format'].upper() not in record['tags']
-                    or Path(row['path']).as_uri() not in record['comments']
+                    or f'href="{Path(row["path"]).as_uri()}"' not in record['comments']
                     or (row['volume'] is not None and record['series_index'] != row['volume'])):
                 raise ValueError
         return by_key
@@ -112,7 +170,7 @@ def _html(rows, counts, records):
         extra = '' if row['indexed'] else '<em>另存版本</em>'
         groups.setdefault(row['title'], []).append(
             f'<a data-format="{fmt}" data-extra="{int(not row["indexed"])}" href="{href}">'
-            f'<b>{escape(Path(row["path"]).stem)}</b><span>{escape(author)} · {escape(row["edition"])}</span>'
+            f'<b>{escape(record["title"])}</b><span>{escape(author)} · {escape(row["edition"])}</span>'
             f'<small>{extra} {fmt} · {row["size"]/1048576:.1f} MiB</small></a>')
     return render(groups, counts)
 
@@ -133,13 +191,13 @@ def _reuse(target, fingerprint):
         raise Problem('OUTPUT_CONFLICT') from exc
 
 
-def shelf_link(root):
+def shelf_link(root, classified=None):
     """Only link the shelf to a matching full inventory, never an older or filtered one."""
     base = root / 'catalog' / 'calibre'
     try:
         if not base.is_dir() or base.resolve() != base:
             return None
-        audit, fingerprint = _inventory(root, None)
+        audit, fingerprint = _inventory(root, None, classified)
         target = base / fingerprint[:16]
         if target.resolve() != target:
             return None
@@ -169,23 +227,28 @@ def organize(root, title=None, apply=False):
     if os.name == 'nt' and len(str(target / 'db')) >= 89:
         raise Problem('CALIBRE_PATH_LIMIT', tool='calibre-debug', limit=88)
     reused = target.exists() or target.is_symlink() or target.is_junction()
+    reused_records = len(rows)
     if reused:
         unknown = _reuse(target, fingerprint)
     else:
         # Avoid thousands of synchronous database journal writes on a removable disk.
         # Only the new metadata database is staged locally. Commit on the library volume.
-        with TemporaryDirectory(prefix='kt') as local, TemporaryDirectory(dir=target.parent) as td:
+        # Windows limits the path for a newly created database more strictly than an existing one.
+        scratch = root if os.name == 'nt' and len(gettempdir()) + 14 >= 75 else None
+        with TemporaryDirectory(prefix='', dir=scratch) as local, TemporaryDirectory(dir=target.parent) as td:
             temp = Path(local).resolve()
             stage = directory(Path(td), 'new')
             request = temp / 'books.json'
-            request.write_text(_request(rows), encoding='utf-8')
+            pending, seed = _seed(target.parent, rows, temp)
+            reused_records = len(rows) - len(pending)
+            request.write_text(_request([dict(r) for r in pending]), encoding='utf-8')
             library = temp / 'db'
             run_calibre(temp / 'profile', 'calibre-debug', '-e', Path(__file__).with_name('calibre_index.py'),
-                        '--', request, library, timeout=1800)
+                        '--', request, library, *seed, timeout=1800)
             if not (library / 'metadata.db').is_file():
                 raise Problem('VERIFY_FAILED', reason='calibre_database')
             data = run_calibre(temp / 'profile', 'calibredb', 'list', '--fields',
-                               'identifiers,formats,series,series_index,tags,authors,comments',
+                               'title,identifiers,formats,series,series_index,tags,authors,comments',
                                '--for-machine', f'--with-library={library}')
             records = _check(rows, data)
             source_db = library / 'metadata.db'
@@ -199,6 +262,7 @@ def organize(root, title=None, apply=False):
             page = stage / 'index.html'
             page.write_text(_html(rows, counts, records), encoding='utf-8')
             info = dict(schema_version=1, fingerprint=fingerprint, counts=counts, unknown_authors=unknown,
+                        keys=[r['key'] for r in rows],
                         html=_digest(page), database=digest)
             (stage / 'manifest.json').write_text(json.dumps(info, indent=2), encoding='utf-8')
             available()
@@ -206,7 +270,9 @@ def organize(root, title=None, apply=False):
                 raise Problem('LIBRARY_CHANGED', reason='during_index')
             publish(root, stage, target)
     action = '已复用' if reused else '已生成并回读'
+    delta = f'沿用 {reused_records} 条，新增 {len(rows) - reused_records} 条。' if not reused and reused_records else ''
     result.update(state='completed', library=str(target / 'db'), report=str(target / 'index.html'),
+                  reused_records=reused_records, written_records=len(rows) - reused_records,
                   reused=reused, unknown_authors=unknown, copied_books=0,
-                  reply=f'{action}独立 Calibre 目录。{summary}，{unknown} 个作者待核对。')
+                  reply=f'{action}独立 Calibre 目录。{delta}{summary}，{unknown} 个作者待核对。')
     return result

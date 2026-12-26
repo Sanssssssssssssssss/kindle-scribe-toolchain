@@ -29,6 +29,15 @@ DC = 'http://purl.org/dc/elements/1.1/'
 NCX = 'http://www.daisy.org/z3986/2005/ncx/'
 
 
+def author_names(author):
+    """Follow Calibre CLI author separators, including && for a literal ampersand."""
+    parts = re.split(r'&|\s+(?:and|with)\s+', author.replace('&&', '\0'), flags=re.I)
+    names = [' '.join(part.split()).replace('\0', '&') for part in parts]
+    if not all(names):
+        raise PipelineError('INVALID_OPTIONS', '请完整填写作者名，多位作者之间使用 & 分隔。')
+    return names
+
+
 def _stamp(path):
     st = path.stat(follow_symlinks=False)
     if not stat.S_ISREG(st.st_mode):
@@ -132,10 +141,11 @@ def _documents(archive, title, author, series, number, direction, pages, bookmar
         if number is not None:
             collection += (f'<meta refines="#series" property="group-position">{number}</meta>'
                            f'<meta name="calibre:series_index" content="{number}"/>')
+    creators = ''.join(f'<dc:creator>{escape(name)}</dc:creator>' for name in author_names(author))
     _put(archive, 'OEBPS/content.opf',
          f'<package xmlns="{OPF}" version="3.0" unique-identifier="uid"><metadata xmlns:dc="{DC}">'
          f'<dc:identifier id="uid">{uid}</dc:identifier><dc:title>{escape(title)}</dc:title>'
-         f'<dc:creator>{escape(author)}</dc:creator><dc:language>und</dc:language>'
+         f'{creators}<dc:language>und</dc:language>'
          f'<meta property="dcterms:modified">{modified}</meta><meta name="cover" content="i1"/>'
          '<meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">none</meta>'
          f'{collection}</metadata><manifest><item id="nav" properties="nav" href="nav.xhtml" '
@@ -155,7 +165,8 @@ def _verify(path, pages, bookmarks, direction, title, author):
         require(archive.read('META-INF/container.xml') == CONTAINER.encode())
         require(len(set(archive.namelist())) == len(archive.namelist()) == 5 + 2 * len(pages))
         book = ET.fromstring(archive.read('OEBPS/content.opf'))
-        require(book.findtext(f'.//{{{DC}}}title') == title and book.findtext(f'.//{{{DC}}}creator') == author)
+        require(book.findtext(f'.//{{{DC}}}title') == title)
+        require([c.text for c in book.iter(f'{{{DC}}}creator')] == author_names(author))
         manifest = {item.get('id'): item for item in book.find(f'{{{OPF}}}manifest')}
         spine = book.find(f'{{{OPF}}}spine')
         require(len(spine) == len(pages) and spine.get('page-progression-direction') == direction)

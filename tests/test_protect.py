@@ -202,6 +202,74 @@ class ProtectionTests(unittest.TestCase):
         self.assertEqual(result['error']['context']['reason'], 'baseline_invalid')
         self.assertEqual(result['exit_code'], 5)
 
+    def test_corruption_in_an_older_manifest_blocks_checks_and_append(self):
+        first = Path(self.run_cli('--create')['manifest'])
+        (self.ready / '02.epub').write_bytes(b'new')
+        second = Path(self.run_cli('--append')['manifest'])
+        first.write_bytes(b'damaged')
+        result = self.run_cli('--deep')
+        self.assertEqual(result['error']['context']['reason'], 'baseline_invalid')
+        self.assertIn(first.name, result['warnings'])
+        (self.ready / '03.epub').write_bytes(b'next')
+        self.assertEqual(self.run_cli('--append')['error']['context']['reason'], 'baseline_invalid')
+        self.assertEqual(sorted(self.store.glob('*.json')), [first, second])
+
+    def test_deep_check_rejects_book_replaced_after_its_content_was_read(self):
+        alias = self.ready / '星海.pdf'
+        alias.hardlink_to(self.book)
+        self.run_cli('--create')
+        stamp = self.book.stat().st_mtime_ns
+
+        def replace_link(position, total):
+            if position == 2:
+                # A sync utility replaces one name with a separate, same-size copy.
+                self.book.unlink()
+                self.book.write_bytes(b'modified')
+                os.utime(self.book, ns=(stamp, stamp))
+
+        with patch.object(protect.audit, 'file_digest', wraps=protect.audit.file_digest) as digest:
+            result = protect.run(self.root, deep=True, progress=replace_link)
+        self.assertEqual(digest.call_count, 1)
+        self.assertEqual(result['error']['context']['reason'], 'scan_changed')
+        self.assertEqual(self.run_cli('--deep')['changes']['changed'], [self.book.name])
+
+    def test_deep_check_detects_baseline_removed_during_verification(self):
+        first = Path(self.run_cli('--create')['manifest'])
+
+        def move_manifest(position, total):
+            first.rename(self.root / first.name)
+
+        result = protect.run(self.root, deep=True, progress=move_manifest)
+        self.assertEqual(result['error']['context']['reason'], 'baseline_changed')
+        self.assertFalse(list(self.store.glob('*.json')))
+
+    def test_relocated_library_keeps_valid_links_and_rejects_conflicting_digests(self):
+        first = Path(self.run_cli('--create')['manifest'])
+        moved = self.root / '新位置'
+        ready = moved / 'ready'
+        ready.mkdir(parents=True)
+        (moved / storage.MARKER).write_bytes(self.marker.read_bytes())
+        store = moved / 'catalog/protection'
+        store.mkdir(parents=True)
+        (store / first.name).write_bytes(first.read_bytes())
+        book = ready / self.book.name
+        book.write_bytes(self.book.read_bytes())
+        stamp = self.book.stat().st_mtime_ns
+        os.utime(book, ns=(stamp, stamp))
+        with patch.object(paths, 'ROOT', moved), patch.object(protect, 'ROOT', moved):
+            self.assertEqual(self.run_cli('--deep')['exit_code'], 0)
+            (ready / '副本.pdf').hardlink_to(book)
+            self.assertTrue(self.run_cli('--append')['created'])
+            self.assertEqual(self.run_cli('--deep')['exit_code'], 0)
+            book.write_bytes(b'modified')
+            os.utime(book, ns=(stamp, stamp))
+            (ready / '新副本.pdf').hardlink_to(book)
+            result = self.run_cli('--append')
+            self.assertEqual(result['error']['code'], 'LIBRARY_CHANGED')
+            self.assertIn('新副本.pdf', result['warnings'])
+            self.assertFalse(result['created'])
+            self.assertEqual(len(list(store.glob('*.json'))), 2)
+
     def test_unexpected_disk_and_changed_tree_do_not_publish(self):
         collect = protect.audit.collect
 

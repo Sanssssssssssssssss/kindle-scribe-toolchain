@@ -102,6 +102,18 @@ class ExternalStorage(unittest.TestCase):
         self.assertEqual(broken['error']['context']['reason'], 'invalid_config')
         self.assertFalse(list(self.new.iterdir()))
 
+    def test_doctor_exposes_fallback_before_a_write_to_the_wrong_library(self):
+        self.old.mkdir()
+        result = self.invoke('doctor', '--require', 'storage')
+        self.assertTrue(result['configuration_loaded'])
+        self.assertEqual(result['data_root_source'], 'settings')
+        env = dict(self.env, KINDLETOOL_CONFIG=str(self.base / 'missing.json'))
+        result = self.invoke('doctor', '--require', 'storage', env=env)
+        self.assertFalse(result['configuration_loaded'])
+        self.assertEqual(result['data_root_source'], 'project')
+        self.assertIn('KINDLETOOL_CONFIG', result['reply'])
+        self.assertFalse((self.base / 'missing.json').exists())
+
     def test_doctor_distinguishes_runtime_from_missing_native_components(self):
         self.old.mkdir()
         bare = subprocess.run([sys.executable, '-S', CODE / 'kindle.py', 'doctor', '--require', 'desktop'],

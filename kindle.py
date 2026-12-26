@@ -209,7 +209,7 @@ def main():
     sub.add_parser('updates', help='手动查询漫画更新，详见 updates --help')
     doctor = sub.add_parser('doctor', help='检查工具依赖及代码、数据目录')
     doctor.add_argument('--strict', action='store_true')
-    doctor.add_argument('--require', choices=('storage', 'desktop', 'source', 'native', 'waifu2x', 'realcugan', 'realesrgan'))
+    doctor.add_argument('--require', choices=('storage', 'desktop', 'source', 'native', 'calibre', 'waifu2x', 'realcugan', 'realesrgan'))
     library = sub.add_parser('library', help='overview 书架、storage 外置盘、audit 盘点、protect 校验、pack 制书、index 整理书目',
                              description='library audit 盘点成品，protect 检查基线，pack 制作 EPUB，index 生成独立 Calibre 书目。其他参数转给项目书库的 calibredb。')
     library.add_argument('arguments', nargs=argparse.REMAINDER)

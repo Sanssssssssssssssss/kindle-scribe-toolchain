@@ -119,6 +119,10 @@ python $cli library storage --attach $target --init
 | `python $cli library protect` | 日常快检相对路径、大小和修改时间。加 `--deep` 重读全部成品并校验 SHA-256 |
 | `python $cli library index --title '星港'` | 预览 Calibre 目录，加 `--apply` 才生成。此命令和 `audit` 都可省略 `--title` 处理全库 |
 
+用 `doctor --require calibre` 检查当前环境。若已有外接书库，确认 `data_root` 指向预期磁盘。看到 `data_root_source=project` 时，先检查环境中的配置路径。
+
+只加书时，工具会从最近 8 份目录中查找可用版本，沿用旧条目并回读完整新目录。`reused_records` 表示沿用条数，`written_records` 表示本轮写入条数。已有完整匹配时直接复用。找不到匹配版本时重新建库。
+
 安装 Calibre 后，生成的每版独立书目库和 HTML 都放在 `catalog/calibre/`。按作品、版本、格式查找，每个文件有一条原书链接。移动、改名或换盘符后要重新生成。运行 `library overview` 可在书架上打开匹配当前全库的版本目录。目录只存书目信息和链接，默认 Calibre 库保持原样。无需复制个人书库或上传到 Amazon。
 
 需要校对作者时，在书库的 `catalog/calibre/authors.json` 保存 `{"schema_version":1,"files":{"星港/EPUB/星港.epub":{"size":12345,"mtime_ns":123456789,"authors":["林舟"]}}}`。用 `library audit` 中的 `relative_path`、`size`、`mtime_ns` 替换示例。文件版本吻合才采用记录。重新运行 `library index --apply`，核对 `counts.saved_authors`。更新会生成独立目录，旧目录和书籍原文均保留。
@@ -128,6 +132,8 @@ python $cli library storage --attach $target --init
 ```powershell
 python $cli library pack --input $pages --title '星港' --author '林舟' --series '群星' --number 1 --direction ltr --text
 ```
+
+前传可设为 `--number 0`。多作者写作 `--author '林舟 & 江南'`，名称本身含有 & 时用 &&。旧 EPUB 2 若无法准确保留作者将停止。纯文档可在书架筛选，漫画查新自动跳过。
 
 页图目录或 CBZ 沿用原页序，首图作封面。翻页方向默认 `ltr`，可选 `rtl`。改用 UTF-8 TXT、DOCX 转 EPUB 或在 EPUB 副本上更新书目信息时，去掉 `--direction ltr`。Calibre 回读书目信息后，成品和回执写入 `ready/` 下的新目录，目标已存在时停止。导入 EPUB 时会检查本地资源与阅读顺序，省略系列信息时沿用书中已有的系列。
 

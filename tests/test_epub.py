@@ -11,7 +11,8 @@ from zipfile import ZIP_STORED, ZipFile
 from PIL import Image
 
 from kindletool.comics import epub
-from kindletool.tasks.errors import PipelineError
+from kindletool.library import organize
+from kindletool.tasks.errors import PipelineError, Problem
 
 
 class ComicEPUB(unittest.TestCase):
@@ -61,6 +62,39 @@ class ComicEPUB(unittest.TestCase):
                              [('第1话', 1), ('第2话', 4), ('第10话', 7)])
         second = epub.build(self.source, self.root / 'again.epub', **self.meta)
         self.assertEqual(second['sha256'], result['sha256'])
+
+    def test_multiple_creators_and_literal_ampersand_are_distinct(self):
+        Image.new('L', (32, 64)).save(self.source / '1.png')
+        epub.build(self.source, self.book, title='初卷', author='张三&李四 and R&&D 工作室', series='群星', number=0)
+        with ZipFile(self.book) as z:
+            package = ET.fromstring(z.read('OEBPS/content.opf'))
+        self.assertEqual([c.text for c in package.findall('.//{*}creator')], ['张三', '李四', 'R&D 工作室'])
+        self.assertEqual(package.findtext('.//{*}meta[@property="group-position"]'), '0')
+
+    def test_readback_preserves_an_explicit_index_and_rejects_corrupt_cover_data(self):
+        page = self.source / '1.png'
+        Image.new('L', (32, 64)).save(page)
+        for number in (2.5, None):
+            with self.subTest(number=number):
+                book = self.root / f'book-{number}.epub'
+                epub.build(self.source, book, **{**self.meta, 'number': number})
+                with ZipFile(book) as z:
+                    original = ET.fromstring(z.read('OEBPS/content.opf'))
+                # Calibre exports 1 in its sidecar even if the source supplied no index.
+                sidecar = ('<metadata><title>星港</title><creator>林舟</creator>'
+                           '<meta name="calibre:series" content="新系列"/>'
+                           f'<meta name="calibre:series_index" content="{number or 1}"/></metadata>')
+                (self.root / 'readback.opf').write_text(sidecar, encoding='utf-8')
+                cover = self.root / 'cover'
+                cover.write_bytes(page.read_bytes())
+                meta = dict(title='星港', author='林舟', series='新系列', number=None)
+                with patch.object(organize, 'run_calibre', return_value=''):
+                    self.assertTrue(organize._readback(self.root, book, meta, False, original))
+                    self.assertEqual(meta['number'], number)
+                    cover.write_bytes(b'damaged image')
+                    with self.assertRaises(Problem) as error:
+                        organize._readback(self.root, book, meta, False, original)
+                    self.assertEqual(error.exception.context['reason'], 'epub_cover')
 
     def test_bad_page_or_ambiguous_inventory_leaves_no_output(self):
         first = self.source / '1.png'

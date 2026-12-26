@@ -56,6 +56,11 @@ def _message(code, error, context):
         return {'cover': '封面与原校验记录不一致', 'digest': '成品与原校验记录不一致',
                 'page_order': 'PDF 页序或画面与原始记录不一致',
                 'metadata': 'PDF 书目信息、页数或目录发生了变化',
+                'epub_metadata': 'EPUB 书名、作者、系列或编号与请求不符',
+                'epub_readback': 'EPUB 资源、正文或书目回读失败',
+                'epub_cover': '无法从生成的 EPUB 读取封面',
+                'calibre_records': 'Calibre 回读的书目、作者或链接与盘点不符',
+                'database_copy': '复制后的 Calibre 数据库未通过校验',
                 'readback': '设备回读与传书清单不一致',
                 'receipt': '回执缺失、损坏或不属于这次任务'}.get(context['reason'], message)
     return message

@@ -2,6 +2,7 @@
 
 from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -12,7 +13,8 @@ from kindletool.paths import CODE_ROOT, CONFIG, ROOT, TOOLS, VERSION, settings
 DEPENDENCIES = {
     'pillow': ('Pillow', 'desktop'), 'http_pool': ('urllib3', 'desktop'),
     'pdf_reader': ('PyMuPDF', 'desktop'), 'source_adapter': ('来源适配器', None),
-    'calibre': ('Calibre', None), 'kindlegen': ('KindleGen', None),
+    'calibre': ('calibre-debug', None), 'kindlegen': ('KindleGen', None),
+    'calibredb': ('calibredb', None), 'ebook-meta': ('ebook-meta', None), 'ebook-convert': ('ebook-convert', None),
     'kcc_source': ('KCC 源码', 'comics'), 'kcc_runtime': ('KCC 运行环境', 'comics'),
     'kindleunpack': ('KindleUnpack', 'comics'), 'archive_tool': ('7-Zip', 'comics'),
     'waifu2x': ('waifu2x', 'upscale'), 'realcugan': ('Real-CUGAN', 'realcugan'),
@@ -37,8 +39,8 @@ def dependency_failure(missing, require, strict, configured):
     else:
         context['reason'] = 'dependency_missing'
         action = 'install_dependencies'
-        if 'calibre' in missing:
-            fixes.append('安装 Calibre 并确认 calibre-debug 可用。')
+        if set(missing).intersection(('calibre', 'calibredb', 'ebook-meta', 'ebook-convert')):
+            fixes.append('安装 Calibre 并核对缺少的命令是否可用。')
         if 'source_adapter' in missing:
             fixes.append('从完整发布包恢复来源适配器。')
         if 'kindlegen' in missing:
@@ -82,6 +84,11 @@ def report(strict=False, require=None):
         'legacy_loader': (TOOLS / 'manga-loader-skill/scripts/manga_loader.py').is_file(),
         'legacy_epub_upscale': (TOOLS / 'manga-epub-automation/Invoke-EpubUpscalePipeline.ps1').is_file(),
     }
+    for name in ('calibredb', 'ebook-meta', 'ebook-convert'):
+        try:
+            checks[name] = bool(calibre(name))
+        except ValueError:
+            checks[name] = False
     for name in ENGINES:
         try:
             engine_command(name)
@@ -91,6 +98,7 @@ def report(strict=False, require=None):
             checks[name] = True
     capabilities = {
         'storage': ['library_available'],
+        'calibre': ['library_available', 'calibre', 'calibredb', 'ebook-meta', 'ebook-convert', 'pillow'],
         'desktop': ['pillow', 'pdf_reader'],
         'source': ['pillow', 'http_pool', 'source_adapter'],
         'native': ['pillow', 'calibre', 'kcc_source', 'kcc_runtime', 'kindlegen', 'kindleunpack'],
@@ -100,7 +108,10 @@ def report(strict=False, require=None):
     if strict:
         required.update(capabilities['storage'] + capabilities['source'] + capabilities['native'] + ['archive_tool', 'waifu2x'])
     missing = sorted(k for k in required if not checks[k])
+    override = os.environ.get('KINDLETOOL_HOME') or os.environ.get('KINDLETOOL_ROOT')
+    root_source = 'environment' if override else 'settings' if config.get('data_root') else 'project'
     data = dict(schema_version=1, version=VERSION, code_root=str(CODE_ROOT), data_root=str(ROOT),
+                configuration_loaded=CONFIG.is_file(), data_root_source=root_source,
                 tools_root=str(TOOLS), configuration=str(CONFIG), checks=checks, storage=storage,
                 runtime_python=sys.executable, configured_python=str(configured),
                 capabilities={k: all(checks[c] for c in v) for k, v in capabilities.items()},
@@ -110,5 +121,7 @@ def report(strict=False, require=None):
         data.update({k: storage[k] for k in ('error', 'state', 'next_action', 'reply')}, exit_code=1)
     elif missing:
         data.update(dependency_failure(missing, require, strict, configured))
+    elif require in ('storage', 'calibre') and root_source == 'project':
+        data['reply'] += '当前使用项目目录。若已有外接书库，先核对 KINDLETOOL_CONFIG 和 data_root。'
     print(json.dumps(data, ensure_ascii=False, indent=2))
     return data['exit_code']

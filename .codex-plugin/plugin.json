@@ -1,6 +1,6 @@
 {
   "name": "kindle-scribe",
-  "version": "3.5.2",
+  "version": "3.5.3",
   "description": "盘点和校验本机书库，生成 Calibre 目录，制作 EPUB、PDF 和原生分册，按需查更新、传书、打标签和归档。",
   "skills": "./skills/",
   "repository": "https://github.com/Sanssssssssssssssss/kindle-scribe-toolchain",

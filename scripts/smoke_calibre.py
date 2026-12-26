@@ -81,6 +81,7 @@ def check_index(call, data, books):
     require(all(link.startswith('../') for link in links)
             and {urljoin(report.as_uri(), link) for link in links} == {book.as_uri() for book in books},
             'The portable catalogue does not link back to the original books')
+    require('夜航:前传' in page, 'Catalogue replaced the display title with a sanitized filename')
     require(not first['unknown_authors'] and page.count('林舟') == len(books), 'Lost author in catalogue')
     overview = call('overview')
     require(overview['catalogue']['report'] == first['report'] and report.as_uri()
@@ -98,6 +99,21 @@ def check_index(call, data, books):
             and changed['library'] != first['library'] and signature(library / 'metadata.db') == old_hash
             and '江南' in Path(changed['report']).read_text(encoding='utf-8')
             and '江南' not in report.read_text(encoding='utf-8'), 'Changing one author altered the prior catalogue')
+    # A pre-upgrade snapshot only carries relative links in the HTML, no key list.
+    previous = Path(changed['library']) / 'metadata.db'
+    digest = signature(previous)
+    manifest = previous.parent.parent / 'manifest.json'
+    old_data = json.loads(manifest.read_text(encoding='utf-8'))
+    del old_data['keys']
+    manifest.write_text(json.dumps(old_data), encoding='utf-8')
+    note = data / 'ready' / '短篇 #1.txt'
+    note.write_text('独立样本文档', encoding='utf-8')
+    delta = call('index', '--apply')
+    require(delta['reused_records'] == 2 and delta['written_records'] == 1
+            and signature(previous) == digest and '江南' in Path(delta['report']).read_text(encoding='utf-8'),
+            'An addition must preserve the old catalogue and author corrections')
+    require(call('protect', '--append')['counts']['hashed'] == 1, 'Append must hash just the new file')
+    require(call('protect', '--deep')['counts']['files'] == 3, 'New baseline lost a file')
 
 
 def run(work, data):
@@ -128,9 +144,9 @@ def run(work, data):
     story.write_text('第一章\n\n夜幕降临，远处亮起一盏灯。', encoding='utf-8')
     sources = {p: signature(p) for p in (comic, story)}
     books = {}
-    for source, title in ((comic, '星港漫画'), (story, '夜航')):
+    for source, title in ((comic, '星港漫画'), (story, '夜航:前传')):
         args = ('pack', '--input', source, '--title', title, '--author', '林舟', '--series', '群星',
-                '--number', '1' if source == comic else '2')
+                '--number', '1' if source == comic else '0')
         result = call(*args)
         book = Path(result['file']).resolve(strict=True)
         require(book.is_relative_to(data / 'ready') and result['calibre_verified']
@@ -147,6 +163,7 @@ def run(work, data):
                 damaged.writestr(entry, source.read(entry))
     call('pack', '--input', broken, '--title', '缺页', '--author', '林舟', error='INVALID_INPUT')
     audit = call('audit', '--hashes')
+    require([r['volume'] for r in audit['files']] == [0, 1], 'Missing or misplaced prequel')
     require(len(books) == 2 and {Path(r['path']): r['sha256'] for r in audit['files']} == books,
             'Audit did not match independently checked books')
     check_protection(call, next(iter(books)), data)
@@ -156,7 +173,8 @@ def run(work, data):
             'Verification or indexing modified the fixture')
     return dict(state='passed', epub_books=2, comic_pages=9, chapter_links=3, cover_and_authors_verified=True,
                 conflict_blocked=True, missing_page_blocked=True, baseline_damage_detected=True, catalogue_reused=True, catalogue_links=2,
-                sources_unchanged=True, author_correction_verified=True, device_accessed=False)
+                sources_unchanged=True, author_correction_verified=True, device_accessed=False,
+                prequel_verified=True, legacy_records_reused=2, added_records=1)
 
 
 if __name__ == '__main__':

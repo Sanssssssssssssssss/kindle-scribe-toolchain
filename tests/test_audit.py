@@ -9,7 +9,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from kindletool.library import audit
+from kindletool import paths
+from kindletool.comics.bundles import write_json
+from kindletool.library import audit, coverage
+from kindletool.library.overview import overview
 
 
 class AuditTests(unittest.TestCase):
@@ -66,6 +69,52 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(rows[1]['sha256'], sha256(b'one').hexdigest())
         self.assertEqual(rows[2]['duplicate_of'], str(p))
         self.assertNotIn('duplicate_of', rows[3])
+
+    def test_series_order_comes_from_receipt_without_implying_manga_coverage(self):
+        def packed(name, series='', number=None, bookmarks=None):
+            path = self.book(name)
+            receipt = dict(filename=path.name, title=path.stem, state='verified', series=series,
+                           number=number, bytes=path.stat().st_size, mtime_ns=path.stat().st_mtime_ns)
+            if bookmarks:
+                receipt['bookmarks'] = bookmarks
+            write_json(path.parent / 'book.json', receipt)
+
+        packed('1984/EPUB/1984.epub')
+        packed('年鉴/EPUB - 2026 历史/2026 历史.epub', '年鉴')
+        packed('群星/EPUB 2/夜航.epub', '群星', 3.5, [['第4话', 1]])
+        packed('群星/EPUB 8/作者访谈.epub', '群星', 8)
+        audit_result = audit.collect(self.root)
+        self.assertEqual(audit_result['counts']['indexed'], 4)
+        numbers = {Path(row['path']).stem: row['volume'] for row in audit_result['files']}
+        self.assertEqual(numbers, {'1984': None, '2026 历史': None, '夜航': 3.5, '作者访谈': 8})
+        series, warnings = coverage.collect(self.root)
+        self.assertFalse(warnings)
+        self.assertEqual({k for k, row in series.items() if row['document_only']}, {'1984', '年鉴'})
+        self.assertEqual(series['群星']['units'], {'chapter': {'4'}})
+
+    def test_moved_library_resolves_legacy_paths_without_losing_links(self):
+        old = self.root / 'former_location'
+        pdf = self.book('星港/电脑阅读/星港 - 01 #1.pdf')
+        second = self.book('星港/02.pdf')
+        native = self.book('星港/原生/03.mobi')
+        job = self.root / 'reading/jobs/old'
+        write_json(job / 'desktop.json', dict(books=[
+            dict(file=str(old / pdf.relative_to(self.root)), toc=[[1, '第1话', 1]]),
+            dict(file=second.relative_to(self.root).as_posix(), toc=[[1, '第2话', 1]])]))
+        write_json(job / 'build-results.json', [
+            dict(series='星港', file=native.relative_to(self.ready).as_posix(),
+                 verified=True, native_chapters=['第3话'])])
+        write_json(job / 'build-complete.json', dict(books=1))
+        with patch.object(paths, 'ROOT', self.root), patch.object(paths, 'LIBRARY_ROOTS', (old,)):
+            data = overview(self.root)
+            self.assertEqual(audit.collect(self.root)['counts']['indexed'], 3)
+        self.assertEqual(data['exit_code'], 0)
+        self.assertEqual(data['counts']['series'], 1)
+        self.assertEqual(data['series'][0]['local'], {'chapter': '3'})
+        page = Path(data['report']).read_text(encoding='utf-8')
+        for file in (pdf, second, native):
+            self.assertIn(file.as_uri(), page)
+        self.assertNotIn(old.as_uri(), page)
 
     def test_directory_link_cannot_pull_external_files_into_the_inventory(self):
         from _winapi import CreateJunction

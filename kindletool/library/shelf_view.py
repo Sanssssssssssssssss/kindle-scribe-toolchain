@@ -5,7 +5,7 @@ from kindletool.library.coverage import identity
 from kindletool.library.update_view import STATES
 from kindletool.tasks.view import STATES as TASK_STATES, link, text
 
-STATUS = {**STATES, 'paused': '已停查', 'unchecked': '未查新', 'stale': '待复查'}
+STATUS = {**STATES, 'document': '本地文档', 'paused': '已停查', 'unchecked': '未查新', 'stale': '待复查'}
 QUEUE = {'waiting_for_source': '等素材', 'ready_local': '已在电脑准备', 'ready': '待传书',
          'needs_match': '需定位书名', 'waiting_for_device': '等设备', 'queued': '待处理',
          'waiting_for_download_removal': '待核对设备移除'}
@@ -48,6 +48,10 @@ def _card(row):
         ends += '（含文件名推算）'
     pdf = any(s.lower().endswith('.pdf') for s in row['files'])
     modes = ['all', status]
+    if any(p.lower().endswith('.epub') for p in row['files']):
+        modes.append('epub')
+    if status == 'document':
+        ends = '已保存到本机'
     if pdf:
         modes.append('pdf')
     if status in ('updates', 'gaps'):
@@ -91,7 +95,7 @@ def render(data):
     all_books = link(catalog['report'], f"查看全部版本 · {catalog['files']} 个文件") if catalog else ''
     stamp = data['generated_at'][:16].replace('T', ' ')
     cards = ''.join(_card(row) for row in data['series'])
-    hint = ('没有匹配的系列。' if data['title'] else '还没有已登记的本机漫画。将制作任务放在 reading/jobs 下，完成后重新生成书架。')
+    hint = ('没有匹配的系列。' if data['title'] else '还没有已登记的本机书籍。将制作任务放在 reading/jobs 下，完成后重新生成书架。')
     if not cards:
         cards = '<p>' + hint + '</p>'
     return HEADER + f"""<header><small>KINDLE SCRIBE　/　{stamp}</small><h1>{text(label)}</h1>
@@ -99,6 +103,7 @@ def render(data):
 {_pending(data)}<p class="hint">书架显示本机文件和最近一次手动查询。待复查表示本机范围、绑定或记录版本有变化。查新日期见各书。</p>
 <div id="controls" hidden><input id="query" type="search" placeholder="搜索书名或译名" aria-label="搜索书名或译名">
 <select id="scope" aria-label="筛选书籍"><option value="all">全部系列</option><option value="pdf">电脑 PDF</option>
+<option value="epub">EPUB</option><option value="document">本地文档</option>
 <option value="add">可补卷话</option><option value="review">待核对或复查</option>
 <option value="paused">已停查</option></select><output aria-live="polite"></output></div>
 <section>{cards}</section><footer>{link(data['manifest'], '本机 JSON')}　·　仅供本机使用，含个人书目和路径。</footer>""" + FOOTER

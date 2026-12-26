@@ -213,6 +213,10 @@ def check(root, store, bindings, title=None, workers=2, query=catalog, progress=
                  {k: item for k, item in local.items() if key_filter in k})
         if not local:
             raise Problem('BOOK_NOT_FOUND', '找不到匹配的本地漫画。')
+    # Standalone documents have no chapter sequence. Keep them off the public lookup path.
+    documents = [k for k, item in local.items() if item.get('document_only')]
+    for key in documents:
+        del local[key]
     state_path = store / 'seen.json'
     seen = read_json(state_path) if state_path.is_file() else {}
     if not isinstance(seen, dict):
@@ -236,6 +240,7 @@ def check(root, store, bindings, title=None, workers=2, query=catalog, progress=
     result = dict(schema_version=1, state='partial' if code else 'completed', exit_code=code,
                   checked_at=datetime.now().astimezone().isoformat(timespec='seconds'),
                   total=len(local), checked=len(rows), paused=len(local)-len(targets), counts=counts,
+                  documents_excluded=len(documents),
                   paused_titles=sorted(item['title'] for k, item in local.items() if k not in targets),
                   warnings=warnings, rows=sorted(rows, key=lambda r: (rank.index(r['state']), r['title'])))
     prefix = 'filtered' if title else 'library'
@@ -416,6 +421,8 @@ def main(argv):
         counts = result['counts']
         result['reply'] = (f"已查 {result['checked']} 套，{counts.get('updates', 0)} 套有更新，"
                            f"{counts.get('gaps', 0)} 套有缺章。")
+        if result.get('documents_excluded'):
+            result['reply'] += f"已跳过 {result['documents_excluded']} 组本地文档。"
         if result['state'] == 'partial':
             result.update(partial_feedback(counts, result['warnings'], result['reply']))
     if args and args.text:

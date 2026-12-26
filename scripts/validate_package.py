@@ -55,7 +55,7 @@ def validate(root=ROOT):
                   'kindletool/library/coverage.py', 'kindletool/library/updates.py',
                   'kindletool/comics/epub.py', 'kindletool/library/audit.py', 'kindletool/library/protect.py',
                   'kindletool/library/index.py', 'kindletool/library/calibre_index.py', 'kindletool/library/index_view.py',
-                  'kindletool/library/organize.py', 'scripts/smoke_calibre.py',
+                  'kindletool/library/organize.py', 'scripts/smoke_calibre.py', 'scripts/benchmark_library.py',
                   'kindletool/library/update_view.py', 'scripts/check_updates.cmd',
                   'kindletool/library/overview.py', 'kindletool/library/shelf_view.py', 'kindletool/library/storage.py',
                   'kindletool/tasks/editions.py', 'kindletool/tasks/navigation.py', 'scripts/library.cmd', 'scripts/check_docs.py',

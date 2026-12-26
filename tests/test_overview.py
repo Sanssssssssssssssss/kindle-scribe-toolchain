@@ -32,6 +32,28 @@ class LibraryOverview(unittest.TestCase):
             return dict(name='星港', path_word='port', groups=[dict(path_word='default', count=2)])
         return [dict(name='第1话'), dict(name='第2话')]
 
+    def test_numbered_document_stays_visible_and_is_never_queried_as_a_comic(self):
+        book = self.root / 'ready/1984/EPUB/1984.epub'
+        book.parent.mkdir(parents=True)
+        book.write_bytes(b'fixture')
+        write_json(book.parent / 'book.json', dict(title='1984', series='', filename=book.name,
+                   state='verified', bytes=book.stat().st_size, mtime_ns=book.stat().st_mtime_ns))
+        with patch('kindletool.library.updates.catalog', side_effect=AssertionError('document lookup')):
+            result = overview(self.root, '1984', refresh=True)
+        self.assertEqual(result['exit_code'], 0)
+        self.assertEqual(result['counts']['updates'], {'document': 1})
+        self.assertIn('本地文档', Path(result['report']).read_text(encoding='utf-8'))
+        from kindletool.library.updates import check
+        calls = []
+        def query(*args):
+            if args[0] == 'search':
+                calls.append(args[1])
+            return self.catalog(*args)
+        data = check(self.root, self.reading / 'updates', {}, query=query)
+        self.assertEqual((data['checked'], data['documents_excluded'], data['paused']), (1, 1, 0))
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn('1984', str(calls))
+
     def test_refresh_pending_is_reconciled_against_real_local_coverage(self):
         with patch('kindletool.library.updates.catalog', side_effect=self.catalog):
             result = overview(self.root, refresh=True)
