@@ -174,7 +174,8 @@ def run(work, native, suite):
             proc = subprocess.run([sys.executable, '-X', 'utf8', *args], cwd=ROOT, env=env,
                                   capture_output=True, encoding='utf-8', errors='replace', timeout=300)
             (work / f'{name}.log').write_text(proc.stdout + proc.stderr, encoding='utf-8')
-            require(proc.returncode == 0, proc.stderr[-1600:] + proc.stdout[-400:])
+            if proc.returncode:
+                raise ValueError(proc.stderr[:1600] + proc.stderr[1600:][-1600:] + proc.stdout[-400:])
             if name == 'unit':
                 summary = next((s for s in proc.stderr.splitlines() if s.startswith('Ran ')), '')
                 require(summary and int(summary.split()[1]) > 0 and 'skipped=' not in proc.stderr,

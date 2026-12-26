@@ -9,7 +9,7 @@ import unicodedata
 
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.library.reading import title_key
-from kindletool.tasks.editions import checked_index
+from kindletool.tasks.editions import checked_index, local_book
 from kindletool.tasks.errors import Problem
 
 NUMBER = r'\d{1,5}(?:\.\d{1,4})?'
@@ -95,11 +95,8 @@ def collect(root):
     bad_record = (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError)
 
     def include(title, file, entries, exact=True):
-        path = Path(file)
-        if not path.is_relative_to(ready) or '..' in path.parts or path.is_symlink():
-            return
-        path = path.resolve()
-        if not path.is_relative_to(ready) or not path.is_file() or not path.stat().st_size:
+        path = local_book(Path(file), ready)
+        if path is None or not path.stat().st_size:
             return
         _validate_entries(title, entries)
         value = (title, entries, exact)

@@ -6,6 +6,17 @@ from kindletool.paths import ROOT
 from .errors import Problem
 
 
+def local_book(file, ready):
+    """Compare canonical paths so an 8.3 Windows alias still identifies the same library."""
+    if (not file.is_absolute() or file.drive.casefold() != ready.drive.casefold()
+            or '..' in file.parts or file.is_symlink()):
+        return None
+    resolved = file.resolve()
+    if resolved.is_relative_to(ready) and resolved.is_file():
+        return resolved
+    return None
+
+
 def edition_books(work, edition):
     if edition == 'pdf':
         return read_json(work / 'desktop.json')['books']
@@ -56,9 +67,7 @@ def checked_index(data, edition, *, root=None):
         checked_at = path.stat().st_mtime_ns
         for i, (book, verified) in enumerate(zip(books, proof['books'], strict=True)):
             file = Path(book['file'])
-            if (not file.is_absolute() or not file.is_relative_to(ready)
-                    or not file.resolve(strict=True).is_relative_to(ready)
-                    or not file.is_file() or file.is_symlink()
+            if (local_book(file, ready) is None
                     or file.suffix.lower() != ('.pdf' if edition == 'pdf' else '.mobi')
                     or any(book[k] != verified[k] for k in ('file', 'title', 'pages', 'sha256'))):
                 raise ValueError
