@@ -10,7 +10,8 @@ LABELS = {'plan': '规划', 'pdf': '制作 PDF', 'native': '转换章节', 'bind
           'audit': '核对书目', 'tags': '系列标签', 'cleanup': '移出旧标签', 'done': '交付',
           'verify_pdf': '校验 PDF', 'verify_native': '校验原生分册', 'verify_usb': '核验传书',
           'verify_tags': '核验标签', 'cli': '检查请求', 'locate': '定位章节', 'status': '读取任务',
-          'overview': '整理书架', 'updates': '查询更新', 'storage': '连接书库', 'doctor': '检查环境'}
+          'overview': '整理书架', 'updates': '查询更新', 'storage': '连接书库', 'doctor': '检查环境',
+          'pack': '制作 EPUB', 'index': '整理 Calibre 书目', 'protect': '校验书库', 'library_audit': '盘点书库'}
 
 
 class Issue(NamedTuple):
@@ -24,6 +25,16 @@ class Issue(NamedTuple):
 
 
 ISSUES = {
+    'AUTHOR_RECORD_INVALID': Issue('blocked', 'agent', 'check_authors', 'library', 'after_fix',
+        '书目作者记录格式有误', '核对 catalog/calibre/authors.json 的版本、路径、大小、时间戳和作者列表。'),
+    'CALIBRE_PATH_LIMIT': Issue('blocked', 'user', 'shorten_path', 'storage', 'after_fix',
+        'Calibre 书库路径太长', '选用较短的书库路径，保留当前目录和原书。'),
+    'CALIBRE_FAILED': Issue('failed', 'agent', 'check_calibre', 'environment', 'after_fix',
+        'Calibre 未能完成操作', '检查命令路径、版本、可用空间和输入格式后重新执行。'),
+    'LIBRARY_CHANGED': Issue('blocked', 'agent', 'inspect_library', 'storage', 'never',
+        '书库在整理过程中发生变化', '请保留原件并核对盘点结果，避免使用旧书目覆盖现有内容。'),
+    'UNSAFE_DESTINATION': Issue('blocked', 'agent', 'check_path', 'storage', 'never',
+        '目标路径存在链接或目录冲突', '请核对实际存储目录，选择独立且未占用的路径。'),
     'INVALID_OPTIONS': Issue('waiting_for_input', 'agent', 'correct_options', 'plan', 'after_fix',
         '参数缺失或组合不兼容', '核对参数组合，查看 task run --help。'),
     'TASK_MISSING': Issue('waiting_for_input', 'agent', 'locate_task', 'task', 'after_fix',

@@ -184,7 +184,7 @@ def run(work, native, suite):
             else:
                 result[name] = json.loads(proc.stdout)
     if native:
-        for name in ('native', 'hd'):
+        for name in ('native', 'hd', 'calibre'):
             proc = subprocess.run([sys.executable, str(ROOT / 'scripts' / f'smoke_{name}.py'),
                                    '--output', str(work / name)], cwd=cwd, capture_output=True,
                                   encoding='utf-8', errors='replace', timeout=600)

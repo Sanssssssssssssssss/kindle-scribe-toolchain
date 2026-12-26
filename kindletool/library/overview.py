@@ -91,7 +91,7 @@ def _tasks(root, store, warnings, matches):
                 pending.append(record)
             if 'pdf' not in data['receipts']:
                 continue
-            if Path(data['job']) != job or not Path(data['pipeline_job']).is_absolute():
+            if coverage.job_directory(data['job'], job.parent) != job.resolve() or not Path(data['pipeline_job']).is_absolute():
                 raise ValueError
             # Keep legacy jobs unmodified and regenerate links only from checked receipts.
             path = store / 'chapters' / (job.name + '.html')
@@ -106,7 +106,7 @@ def _row(item, pages, update, warnings):
     files, size = [], 0
     for path in sorted(item['files']):
         try:
-            if path.suffix.lower() not in {'.mobi', '.pdf'}:
+            if path.suffix.lower() not in {'.mobi', '.pdf', '.epub'}:
                 raise ValueError
             size += path.stat().st_size
             files.append(str(path))
@@ -150,6 +150,7 @@ def build(root, store, title=None, refreshed=None):
     counts = dict(series=len(series), files=len(files), bytes=sum(row['bytes'] for row in series),
                   pdf=sum(p.suffix.lower() == '.pdf' for p in files),
                   native=sum(p.suffix.lower() == '.mobi' for p in files),
+                  epub=sum(p.suffix.lower() == '.epub' for p in files),
                   reading_pages=sum(len(row['reading_pages']) for row in series),
                   updates=dict(Counter(row['update']['state'] for row in series)),
                   pending_tasks=len(tasks), queue=len(queue))
@@ -170,6 +171,10 @@ def overview(root, title=None, refresh=False, progress=None):
     with exclusive(store / '.overview.lock'):
         live = updates.refresh(root, title, progress=progress) if refresh else None
         data = build(root, store, title, live)
+        if not title:
+            from .index import shelf_link
+            if catalog := shelf_link(root):
+                data['catalogue'] = catalog
         write_html(Path(data['report']), render(data))
         write_json(Path(data['manifest']), data)
     return data

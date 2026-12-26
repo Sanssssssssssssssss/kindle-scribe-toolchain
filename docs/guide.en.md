@@ -108,3 +108,29 @@ Run `python $cli doctor --require storage` and check the new path and `storage.p
 | `LIBRARY_OFFLINE` | Reconnect the drive and check that the directory is accessible. Reattach if its letter changed |
 | `LIBRARY_MISMATCH` | Check the drive, directory and original ID. Select the correct library and keep its ID intact |
 | `LIBRARY_CONFIG` | Use a session without `KINDLETOOL_HOME` or `KINDLETOOL_ROOT` overrides and check the `--attach` argument |
+
+## 6. Library checks and Calibre
+
+Version 3.5 checks the books on disk under `ready/`. All commands below return JSON by default and accept `--text` for a summary. Keep separate backups because the integrity manifest only detects differences.
+
+| Command | Purpose |
+| --- | --- |
+| `python $cli library audit` | Count works, editions and files, including books missing from the shelf. Add `--hashes` to read the contents and identify identical copies by SHA-256. Hard links are counted separately |
+| `python $cli library protect --create` | After reviewing the inventory, create a SHA-256 baseline in `catalog/protection/`. Subsequent runs save a new version only when books have been added and all previous contents match. Check backups for missing or changed books |
+| `python $cli library protect --append` | Check the original books by path, size and timestamp, preserve prior digests and hash only additions. Use this flag alone. Run `--deep` for a full check |
+| `python $cli library protect` | Quickly compare relative paths, sizes and modification times. Add `--deep` to recompute SHA-256 for all books |
+| `python $cli library index --title 'Starport'` | Preview a Calibre catalog. Add `--apply` to create it. Omit `--title` from either this command or `audit` to cover the whole library |
+
+With Calibre installed, each run with `--apply` creates a separate Calibre catalog and an HTML page under `catalog/calibre/`. Browse by work, edition and format. Each record links to an original file. Rebuild after moving or renaming files or changing drive letters. The catalog stores metadata and links only, leaves your default Calibre library intact and requires no library copy or Amazon upload.
+
+**Pack a local EPUB** using `$pages` from section 2. Series and volume number are optional. Supply the series name when setting a number.
+
+```powershell
+python $cli library pack --input $pages --title 'Starport' --author 'Lin Zhou' --series 'Stars' --number 1 --direction ltr --text
+```
+
+For a page folder or CBZ, the first image becomes the cover and page order stays intact. Reading direction defaults to `ltr` and also accepts `rtl`. Omit `--direction ltr` to convert UTF-8 TXT or DOCX, or update metadata in a copy of an EPUB. After Calibre reads back the metadata, the book and receipt go into a new directory under `ready/`. An existing destination stops the operation. EPUB imports check local resources and spine references and retain embedded series data when no series is supplied. Run `library overview` to link the shelf to a matching full catalogue.
+
+Save reviewed authors in `catalog/calibre/authors.json` under the data root. For example, use `{"schema_version":1,"files":{"Starport/EPUB/Starport.epub":{"size":12345,"mtime_ns":123456789,"authors":["Lin Zhou"]}}}`. Replace the example with the actual `relative_path`, `size` and `mtime_ns` returned by `library audit`. Only matching revisions use saved authors. Rerun `library index --apply` and check `counts.saved_authors`. The new catalogue preserves earlier snapshots and original books.
+
+Stock Scribe firmware cannot open EPUBs copied directly over USB. For a requested Scribe comic, use the original page images with `task run --format native`.

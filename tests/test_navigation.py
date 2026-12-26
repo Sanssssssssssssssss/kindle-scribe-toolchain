@@ -42,6 +42,32 @@ class Navigation(unittest.TestCase):
         index[edition] = rows
         write_json(self.index, index)
 
+    def test_custom_pipeline_in_library_requires_matching_pdf_proof(self):
+        from kindletool.library import audit
+        self.job = self.root / 'reading/jobs/actual'
+        self.index = self.job / 'reading-index.json'
+        self.task.update(job=str(self.job), index_file=str(self.index),
+                         pipeline_job=str(self.job.parent / 'older' / 'volume01'))
+        self.add_edition('pdf', self.book, ['第1话'])
+        write_json(self.job / 'status.json', self.task)
+        self.assertEqual(audit.collect(self.root)['counts']['indexed'], 1)
+        (self.job / 'verify-pdf.json').unlink()
+        stale = audit.collect(self.root)
+        self.assertEqual(stale['state'], 'partial')
+        self.assertEqual(stale['counts']['indexed'], 0)
+
+    def test_custom_pipeline_must_not_follow_a_junction_even_to_another_job(self):
+        from _winapi import CreateJunction
+        from kindletool.library.coverage import job_directory
+        jobs = self.root / 'reading/jobs'
+        outside = jobs / 'different'
+        outside.mkdir(parents=True)
+        link = jobs / 'redirect'
+        CreateJunction(str(outside), str(link))
+        self.addCleanup(link.rmdir)
+        with self.assertRaises(ValueError):
+            job_directory(link, jobs)
+
     def test_ranges_and_halves_are_resolved_separately_for_each_edition(self):
         native = self.book.with_suffix('.mobi')
         native.write_bytes(b'native')

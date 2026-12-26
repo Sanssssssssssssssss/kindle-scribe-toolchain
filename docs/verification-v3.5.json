@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "state": "passed",
+  "volumes": 2,
+  "rendered_pages": 9,
+  "bookmarks": 3,
+  "sha256": [
+    "891dd86c886de66bd8b3866567ac0e699127656f4b1a2f64c64be2e760b50407",
+    "19632169f4ce0772cac96854530734160851efdf2a45aad7af9753fd00da63ff"
+  ],
+  "unexpected_delivery_receipts": 0,
+  "unchanged_on_replay": true,
+  "truncated_pdf_rejected": true,
+  "missing_usb_rejected": true,
+  "invalid_plan_rejected": true,
+  "library": {
+    "offline": true,
+    "reading_pages": 1,
+    "stale_link_blocked": true,
+    "direct_link_blocked": true,
+    "restored": true
+  },
+  "task": {
+    "checked_progress": [
+      1,
+      2,
+      3
+    ],
+    "continuation": [
+      2,
+      1
+    ],
+    "damaged_output_blocked": true,
+    "recovery_checked": true,
+    "harness_status_calls": 0
+  },
+  "unit_tests": 146,
+  "plugin": {
+    "version": "3.5.2",
+    "skill": "kindle-scribe",
+    "pinned_repositories": 5,
+    "pinned_archives": 4,
+    "plugin_self_contained": true
+  },
+  "native": {
+    "state": "passed",
+    "generated_source_pages": 6,
+    "native_books": 2,
+    "chapter_order": [
+      "chapter1",
+      "chapter2",
+      "chapter10"
+    ],
+    "authors_verified": true,
+    "covers_and_native_toc_verified": true,
+    "direction": "ltr",
+    "resume_checksums_unchanged": true,
+    "device_accessed": false
+  },
+  "hd": {
+    "before_bytes": 10836676,
+    "bytes": 8097172,
+    "restored_images": 4,
+    "verified_jpegs": 7,
+    "matched_ordered_tiles": 6
+  },
+  "calibre": {
+    "state": "passed",
+    "epub_books": 2,
+    "comic_pages": 9,
+    "chapter_links": 3,
+    "cover_and_authors_verified": true,
+    "conflict_blocked": true,
+    "missing_page_blocked": true,
+    "baseline_damage_detected": true,
+    "catalogue_reused": true,
+    "catalogue_links": 2,
+    "sources_unchanged": true,
+    "author_correction_verified": true,
+    "device_accessed": false
+  }
+}
