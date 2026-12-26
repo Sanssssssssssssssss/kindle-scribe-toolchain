@@ -1,47 +1,140 @@
-"""Stable task outcomes. Legacy commands keep their original exit conventions."""
-from errno import ENOSPC
+"""Stable task outcomes, with presentation separated from technical diagnostics."""
+from errno import EACCES, ENAMETOOLONG, ENOSPC, EPERM
 from json import JSONDecodeError
+import re
 
-EXITS = {'planned': 0, 'running': 0, 'completed': 0, 'waiting_for_input': 2,
-         'waiting_for_device': 3, 'retryable': 4, 'blocked': 5, 'failed': 6}
+from .issues import EXITS, ISSUES, LABELS
 
-# code -> state, owner, action, user-facing recommendation
-ISSUES = {
-    'INVALID_OPTIONS': ('waiting_for_input', 'agent', 'correct_options', '核对参数组合，查看 task run --help。'),
-    'TASK_MISSING': ('waiting_for_input', 'agent', 'locate_task', '核对任务目录，或先创建计划。'),
-    'TASK_BUSY': ('retryable', 'agent', 'watch', '已有任务在执行，请用 task watch 等待。'),
-    'PLAN_CONFLICT': ('blocked', 'agent', 'new_task', '任务参数已固定。更换范围或处理方式请新建任务。'),
-    'INPUT_MISSING': ('waiting_for_input', 'user', 'restore_input', '恢复原输入目录或选择正确的本机文件。'),
-    'INPUT_CHANGED': ('blocked', 'user', 'check_input', '核对原件和章节顺序。更换输入请另建任务。'),
-    'INVALID_INPUT': ('waiting_for_input', 'user', 'check_files', '检查输入格式、页图和章节选择。'),
-    'CHAPTER_TOO_LARGE': ('waiting_for_input', 'agent', 'replan', '切分过长章节或调高分册预算，另建任务。'),
-    'UPSCALE_FAILED': ('failed', 'agent', 'inspect_model', '检查超分模型、显存和失败批次，保留原图。'),
-    'UPSCALE_INVALID': ('blocked', 'agent', 'check_pages', '超分输出尺寸或画面异常，核对模型和页图。'),
-    'DEPENDENCY_MISSING': ('blocked', 'agent', 'doctor', '用插件入口运行 doctor 并补齐所需能力。'),
-    'OUTPUT_CONFLICT': ('blocked', 'user', 'check_edition', '同名文件与计划冲突，核对版本后另选书名。'),
-    'DISK_FULL': ('retryable', 'user', 'free_disk', '释放电脑磁盘空间后续做。'),
-    'DEVICE_MISSING': ('waiting_for_device', 'user', 'connect_usb', '接回原 Scribe 并选择 USB 文件传输。'),
-    'DEVICE_MULTIPLE': ('waiting_for_device', 'user', 'select_device', '请只连接目标 Scribe。'),
-    'DEVICE_CHANGED': ('waiting_for_device', 'user', 'reconnect_original', '接回绑定的那台 Scribe。'),
-    'DEVICE_FULL': ('waiting_for_device', 'user', 'free_device', '先腾出设备空间，预留回读余量。'),
-    'DEVICE_BUSY': ('retryable', 'agent', 'wait_for_usb', '等待正在执行的 USB 命令结束后续做。'),
-    'DEVICE_IO': ('retryable', 'user', 'check_usb', '检查线缆与文件传输模式，接回同一台设备续做。'),
-    'DEVICE_DIFF': ('blocked', 'user', 'review_inventory', '盘点与批准范围不符，核对设备书目。'),
-    'BOOK_NOT_FOUND': ('waiting_for_input', 'user', 'select_exact_book', '请按实机书目选择完整文件路径。'),
-    'INDEX_MISSING': ('waiting_for_input', 'agent', 'check_task', '此任务还没有已验收的目录索引。'),
-    'CHAPTER_NOT_FOUND': ('waiting_for_input', 'agent', 'check_chapter', '核对当前版本的完整目录项名。'),
-    'CHAPTER_AMBIGUOUS': ('waiting_for_input', 'agent', 'select_chapter', '从候选项中选定完整目录标签再定位。'),
-    'BOOK_PROTECTED': ('blocked', 'user', 'review_selection', '该书无法完整归档移出，请核对范围。'),
-    'ARCHIVE_FAILED': ('blocked', 'agent', 'inspect_backup', '核对归档、附属资料和校验记录后再续做。'),
-    'ACCOUNT_LOGIN': ('waiting_for_input', 'user', 'login', '请完成账号登录，再续做标签。'),
-    'ACCOUNT_BUSY': ('retryable', 'agent', 'wait_for_account', '等待其他账号命令结束后续做。'),
-    'ACCOUNT_IO': ('retryable', 'user', 'check_account', '检查账号连接后续做标签。'),
-    'TAG_INCOMPLETE': ('blocked', 'agent', 'inspect_members', '标签成员无法确认，请核对回执和保留成员。'),
-    'VERIFY_FAILED': ('blocked', 'agent', 'inspect_receipts', '核对成品、输入和回执，停止后续写入。'),
-    'INTERRUPTED': ('retryable', 'agent', 'resume', '上次执行中断，可用 task resume 复核并续做。'),
-    'CONVERSION_FAILED': ('failed', 'agent', 'inspect_conversion', '检查转换器、输入文件或分册预算。'),
-    'INTERNAL_ERROR': ('failed', 'agent', 'inspect_error', '保留任务目录，检查失败阶段和错误类型。'),
-}
+
+def _size(n):
+    if n < 1024:
+        return f'{n} B'
+    if n < 1024**2:
+        return f'{n / 1024:.1f} KiB'
+    return f'{n / 1024**2:.1f} MiB'
+
+
+def _message(code, error, context):
+    spec = ISSUES.get(code)
+    default = spec.message if spec else '未识别的任务错误'
+    message = error.get('message') or default
+    if code == 'DEVICE_FULL':
+        numbers = [context.get(k) for k in ('required_bytes', 'reserve_bytes', 'free_bytes')]
+        if all(type(n) is int and n >= 0 for n in numbers):
+            need, reserve, free = numbers
+            shortage = max(0, need + reserve - free)
+            context['shortfall_bytes'] = shortage
+            return f'Kindle 还差 {_size(shortage)} 空间，传书需 {_size(need)}，预留 {_size(reserve)}，可用 {_size(free)}'
+    if code == 'SELECTION_INVALID' and 'available_pages' in context:
+        return f'{context.get("chapter", "该章")} 只有 {context["available_pages"]} 页，选择范围无效'
+    if code == 'CHAPTER_TOO_LARGE' and context.get('chapter'):
+        label = context['chapter']
+        if context.get('limit') == 'pages' and 'pages' in context and 'max_pages' in context:
+            return f'{label} 共 {context["pages"]} 页，每册上限为 {context["max_pages"]} 页'
+        if context.get('limit') == 'bytes' and isinstance(context.get('max_bytes'), int):
+            return f'{label} 超过每册 {_size(context["max_bytes"])} 的容量上限'
+    if code == 'TAG_INCOMPLETE' and context.get('pending'):
+        return f'还有 {context["pending"]} 个标签成员待核对'
+    if code == 'CHAPTER_NOT_FOUND' and context.get('chapter'):
+        return f'当前目录里找不到“{context["chapter"]}”'
+    if code == 'CHAPTER_AMBIGUOUS' and isinstance(context.get('candidates'), list):
+        return f'找到 {len(context["candidates"])} 个可能的目录项'
+    if code == 'INPUT_MISSING' and context.get('field') == 'selection':
+        return '找不到章节选择文件'
+    if code == 'INVALID_OPTIONS':
+        if context.get('missing_options'):
+            return '缺少参数 ' + '、'.join(context['missing_options'])
+        if context.get('reason') == 'conflict':
+            return ' 和 '.join(context['options']) + ' 不能同时使用'
+        if option := context.get('option'):
+            return {'choice': f'{option} 的取值不受支持', 'missing_value': f'{option} 缺少参数值',
+                    'integer': f'{option} 需要整数', 'unknown_option': f'无法识别选项 {option}'}.get(
+                        context.get('reason'), message)
+    if code == 'VERIFY_FAILED' and context.get('volume'):
+        return f'第 {context["volume"]} 册的内容或书目信息与原回执不符'
+    if code == 'VERIFY_FAILED' and context.get('reason'):
+        return {'cover': '封面与原校验记录不一致', 'digest': '成品与原校验记录不一致',
+                'page_order': 'PDF 页序或画面与原始记录不一致',
+                'metadata': 'PDF 书目信息、页数或目录发生了变化',
+                'readback': '设备回读与传书清单不一致',
+                'receipt': '回执缺失、损坏或不属于这次任务'}.get(context['reason'], message)
+    return message
+
+
+def _progress(data):
+    parts = []
+    receipts = data.get('receipts') or {}
+    for key, name in [('pdf', 'PDF'), ('native', '原生书'), ('usb', 'USB 回读')]:
+        entry = receipts.get(key)
+        if isinstance(entry, dict) and entry.get('count'):
+            parts.append(f'{name} {entry["count"]} 册')
+    if data.get('archived'):
+        parts.append(f'已归档 {data["archived"]} 册')
+    if data.get('tags') and receipts.get('tags'):
+        parts.append('账号提交记录和成员总数已核对，实机显示待确认')
+    if data.get('usb_released'):
+        parts.append('本任务的 USB 步骤已结束')
+    return '，'.join(parts)
+
+
+def _normal_reply(data, stage):
+    if data.get('locations'):
+        parts = []
+        for fmt, row in data['locations'].items():
+            location = f'第 {row["volume"]} 册'
+            if 'page' in row:
+                location += f'第 {row["page"]} 页'
+            else:
+                location += f'目录第 {row["entry"]} 项'
+            match = data.get('matches', {}).get(fmt, {})
+            if match.get('kind') == 'range':
+                location += f'（{match["label"]}的起始页）'
+            parts.append(('PDF ' if fmt == 'pdf' else '原生书 ') + location)
+        return '，'.join(parts) + '。'
+    state = data.get('state')
+    if state == 'running':
+        total = data.get('total', 0)
+        count = f' {data.get("done", 0)}/{total} {data.get("unit", "")}' if total else ''
+        return '正在' + LABELS.get(stage, '处理任务') + count
+    if state == 'planned':
+        return '计划已保存。' + (data.get('next_action') or {}).get('message', '')
+    if state == 'completed' and data.get('task_id'):
+        progress = _progress(data)
+        return f'已完成校验，{progress}。' if progress else '任务已结束，请核对对应回执。'
+    return None
+
+
+def enrich(data, stage=None):
+    """Make a fresh reply for this snapshot, including older saved outcomes."""
+    result = dict(data)
+    error = data.get('error')
+    if not error:
+        if reply := _normal_reply(data, stage or data.get('stage')):
+            result['reply'] = reply
+        return result
+    code = error['code']
+    spec = ISSUES.get(code, ISSUES['INTERNAL_ERROR'])
+    where = data.get('stage') or error.get('stage') or stage or 'cli'
+    context = dict(error.get('context') or {})
+    action = dict(data.get('next_action') or {})
+    reason = _message(code, error, context).rstrip('。')
+    action.setdefault('message', spec.hint)
+    action.setdefault('owner', spec.owner)
+    action.setdefault('action', spec.action)
+    action.setdefault('retry', spec.retry)
+    if context.get('reason') == 'invalid_arguments':
+        action['retry'] = 'after_fix'
+    result['next_action'] = action
+    result['error'] = dict(error, category=spec.category, stage=where, message=reason, context=context)
+    result['error'].setdefault('retryable', data.get('state') == 'retryable')
+    fact = _progress(data)
+    prefix = f'{fact}。' if fact else ''
+    hint = action['message']
+    label = LABELS.get(where, '任务')
+    if data.get('total') and data.get('done') is not None and where != 'done':
+        label += f' {data["done"]}/{data["total"]} {data.get("unit", "")}'.rstrip()
+    result['reply'] = f'{prefix}【{label}】{reason}。{hint}'
+    return result
 
 
 class Problem(Exception):
@@ -52,43 +145,115 @@ class Problem(Exception):
         super().__init__(self.detail or code)
 
     def outcome(self):
-        state, owner, action, hint = ISSUES[self.code]
-        return {'state': state, 'exit_code': EXITS[state],
-                'error': {'code': self.code, 'detail': self.detail or hint,
-                          'retryable': state == 'retryable', 'context': self.context},
-                'next_action': {'owner': owner, 'action': action, 'message': hint}}
+        issue = ISSUES[self.code]
+        hint = issue.hint
+        if self.code == 'INVALID_OPTIONS':
+            reason = self.context.get('reason')
+            if reason == 'conflict':
+                flags = self.context['options']
+                if '--engine' in flags and '--no-upscale' in flags:
+                    hint = '保留原图请去掉 --engine，要使用模型请去掉 --no-upscale。'
+                elif '--engine' in flags and '--upscale' in flags:
+                    hint = '指定模型已启用超分，去掉 --upscale 即可。'
+                else:
+                    hint = '请只保留其中一项。'
+            elif self.context.get('choices'):
+                hint = '可选值为 ' + '、'.join(map(str, self.context['choices'])) + '。'
+            elif not reason and self.detail and re.search('[一-龥]', self.detail):
+                hint = self.detail
+        return {'state': issue.state, 'exit_code': EXITS[issue.state],
+                'error': {'code': self.code, 'detail': self.detail or issue.message,
+                          'retryable': issue.state == 'retryable', 'context': self.context},
+                'next_action': {'owner': issue.owner, 'action': issue.action, 'message': hint}}
+
+
+def explain(code):
+    key = code.strip().upper()
+    if key not in ISSUES:
+        raise Problem('UNKNOWN_CODE')
+    definition = ISSUES[key]
+    retry = {'never': '先停止并核查', 'wait': '等待占用结束', 'after_fix': '排除原因后再试',
+             'resume': '可按原范围续做', 'new_task': '修改参数后新建任务'}[definition.retry]
+    owner = '需要用户处理' if definition.owner == 'user' else '可由助手处理'
+    return dict(schema_version=1, state='completed', exit_code=0, code=key,
+                issue={**definition._asdict(), 'exit_code': EXITS[definition.state]},
+                reply=f'{key}  {definition.message}。{definition.hint}（{owner}，{retry}）')
+
+
+class PipelineError(ValueError):
+    """A converter can supply precise facts without encoding them in a log line."""
+    def __init__(self, code, detail, **context):
+        super().__init__(detail)
+        self.problem = Problem(code, detail, **context)
 
 
 def classify(exc, stage):
-    """Translate diagnostics only at the legacy CLI boundary. Unknown failures stop."""
+    """Prefer typed faults. Only older converters and device bridges need text matching."""
     if isinstance(exc, Problem):
         return exc
     if isinstance(exc, KeyboardInterrupt):
         return Problem('INTERRUPTED')
-    if isinstance(exc, (JSONDecodeError, KeyError)):
-        return Problem('VERIFY_FAILED', type(exc).__name__)
-    if getattr(exc, 'errno', 0) == ENOSPC:
-        return Problem('DISK_FULL')
-    if isinstance(exc, ImportError):
-        return Problem('DEPENDENCY_MISSING', type(exc).__name__)
     message = str(exc)
     text = message.lower()
-    if stage in ('tags', 'cleanup'):
-        # Account responses can contain private identifiers or session details.
+    if stage in ('tags', 'cleanup', 'verify_tags'):
+        # Never put account responses or session material in a task or its progress events.
         if any(x in text for x in ('登录', 'login', 'sign in')):
             return Problem('ACCOUNT_LOGIN')
         if '账号命令' in text:
             return Problem('ACCOUNT_BUSY')
-        if any(x in text for x in ('超时', '中断', 'timeout', 'network', 'connection', '网络')):
+        if isinstance(exc, (ConnectionError, TimeoutError)) or any(
+                x in text for x in ('超时', '中断', 'timeout', 'network', 'connection', '网络')):
             return Problem('ACCOUNT_IO')
-        return Problem('TAG_INCOMPLETE', type(exc).__name__)
+        return Problem('VERIFY_FAILED' if stage == 'verify_tags' else 'TAG_INCOMPLETE', type(exc).__name__)
+    if isinstance(exc, PipelineError):
+        return exc.problem
+    if isinstance(exc, (JSONDecodeError, KeyError)):
+        if stage == 'status':
+            return Problem('TASK_RECORD_INVALID')
+        return Problem('VERIFY_FAILED', type(exc).__name__, reason='receipt')
+    if isinstance(exc, ImportError):
+        return Problem('DEPENDENCY_MISSING', type(exc).__name__)
+    if isinstance(exc, OSError):
+        win = getattr(exc, 'winerror', None)
+        number = exc.errno
+        details = {'errno': number, 'winerror': win}
+        if win in (32, 33):
+            return Problem('FILE_BUSY', **details)
+        if number == ENOSPC or win in (39, 112):
+            return Problem('DISK_FULL', **details)
+        if number == ENAMETOOLONG or win == 206:
+            return Problem('PATH_TOO_LONG', **details)
+        if isinstance(exc, PermissionError) or number in (EACCES, EPERM) or win == 5:
+            return Problem('ACCESS_DENIED', **details)
+        if type(exc).__name__ == 'UnidentifiedImageError' or 'image file is truncated' in text:
+            return Problem('PAGE_UNREADABLE')
+        if isinstance(exc, FileNotFoundError) and stage.startswith('verify'):
+            return Problem('VERIFY_FAILED', reason='receipt')
+    if stage in ('usb', 'verify_usb') and any(
+            token in text for token in ('failed usb readback', 'checksum', 'hash mismatch',
+                                        'readback failed', '回读失败', '回读校验失败', '回读不一致')):
+        return Problem('VERIFY_FAILED', reason='readback')
+    if match := re.search(r'(\d+)\s*台\s*usb\s*kindle', text):
+        count = int(match.group(1))
+        if count != 1:
+            return Problem('DEVICE_MULTIPLE' if count else 'DEVICE_MISSING', devices=count)
     for code, signals in (
+        ('DEVICE_SERVICE', ('wpd 服务不可用',)),
+        ('UPSCALE_MEMORY', ('out of device memory', 'vk_error_out_of_device_memory', 'cuda out of memory')),
+        ('INPUT_EMPTY', ('no comic pages or packages',)),
+        ('INPUT_FORMAT', ('use an image directory',)),
+        ('INPUT_INCOMPLETE', ('incomplete download', 'incomplete or mismatched chapter', 'source group has missing')),
+        ('PAGE_CONFLICT', ('same page number',)),
+        ('PDF_NEEDS_IMAGES', ('desktop export expects image folders',)),
+        ('PAGE_UNREADABLE', ('cannot identify image file', 'image file is truncated')),
+        ('SELECTION_INVALID', ('each selection needs', 'a selection requires', 'selection label',
+                               'selection repeats', 'select a single chapter directory')),
         ('DISK_FULL', ('no space left', 'disk full', '磁盘空间不足')),
-        ('UPSCALE_FAILED', ('超分在第', 'out of device memory', 'vk_error')),
+        ('UPSCALE_FAILED', ('超分在第', 'vk_error')),
         ('UPSCALE_INVALID', ('超分结果尺寸', '变成了纯色')),
         ('DEPENDENCY_MISSING', ('bootstrap.py', 'no module named', '请安装 calibre', 'is missing. run')),
         ('DEVICE_CHANGED', ('another kindle', 'different device', '另一台', '设备不一致', 'connected kindle differs')),
-        ('DEVICE_MISSING', ('0 台 usb', 'connect one scribe', '文件传输', 'wpd 服务不可用')),
+        ('DEVICE_MISSING', ('connect one scribe', '文件传输')),
         ('DEVICE_FULL', ('insufficient kindle', '剩余空间不足', 'scribe lacks space')),
         ('DEVICE_BUSY', ('device.lock', '队列被其他命令', 'locking violation')),
         ('TASK_BUSY', ('already running', 'already in use', 'job is locked', 'working on this job')),
@@ -98,15 +263,13 @@ def classify(exc, stage):
                            'inputs or conversion', 'source directory changed', 'changed since',
                            'source file changed', 'page order changed')),
     ):
-        if code == 'DEVICE_MISSING' and '台 usb' in text and ' 0 台' not in text:
-            return Problem('DEVICE_MULTIPLE')
         if any(x in text for x in signals):
             return Problem(code, message.splitlines()[-1])
-    if stage.startswith('verify') or 'checksum' in text:
+    if stage.startswith('verify') or 'checksum' in text or 'verification receipt' in text:
         return Problem('VERIFY_FAILED', message)
     if isinstance(exc, FileNotFoundError) and stage == 'plan':
         return Problem('INPUT_MISSING', message)
-    code = {'plan': 'INVALID_INPUT', 'pdf': 'CONVERSION_FAILED', 'native': 'CONVERSION_FAILED',
+    code = {'plan': 'INVALID_INPUT', 'pdf': 'CONVERSION_FAILED', 'native': 'CONVERSION_FAILED', 'bind': 'CONVERSION_FAILED',
             'usb': 'DEVICE_IO', 'inventory': 'DEVICE_IO', 'archive': 'ARCHIVE_FAILED',
             'audit': 'DEVICE_DIFF'}.get(stage, 'INTERNAL_ERROR')
     return Problem(code, message if isinstance(exc, (OSError, ValueError)) else type(exc).__name__)

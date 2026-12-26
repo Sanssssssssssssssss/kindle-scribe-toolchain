@@ -8,7 +8,7 @@ from kindletool.library.coverage import labels
 
 STATES = {'completed': '✓ 已完成', 'planned': '◇ 已规划', 'running': '▶ 正在执行',
           'waiting_for_input': '！需要确认', 'waiting_for_device': '！需要设备',
-          'retryable': '↻ 可以续做', 'blocked': '■ 已暂停', 'failed': '× 未完成'}
+          'retryable': '↻ 等待重试', 'blocked': '■ 已暂停', 'failed': '× 未完成'}
 EDITION = {'pdf': '电脑 PDF', 'native': 'Scribe 分册', 'usb': 'USB 回读', 'tags': '标签回执'}
 
 
@@ -87,10 +87,14 @@ def write_report(path, data, label):
     sections = []
     if data.get('error'):
         error, action = data['error'], data['next_action']
-        sections.append(f'<aside><b>{text(error["code"])}</b><p>{text(error["detail"])}</p>'
-                        f'<p>→ {text(action["message"])}</p></aside>')
+        owner = '需要你处理' if action['owner'] == 'user' else '助手下一步'
+        sections.append(f'<aside role="alert"><b>{text(error["message"])}</b>'
+                        f'<p>{owner}　{text(action["message"])}</p>'
+                        f'<small>错误码　<code>{text(error["code"])}</code></small></aside>')
+    elif data.get('next_action'):
+        sections.append(f'<p>→ {text(data["next_action"]["message"])}</p>')
     if data.get('usb_released'):
-        sections.append('<p class="ok">✓ USB 操作已结束，可以拔线</p>')
+        sections.append('<p class="ok">✓ 本任务的 USB 步骤已结束</p>')
     if 'free_bytes' in data:
         sections.append(f'<p>设备可用 {data["free_bytes"] / 2**30:.2f} GiB　'
                         f'已归档移出 {data.get("archived", 0)} 册</p>')
@@ -128,7 +132,7 @@ main{{max-width:760px;margin:6vh auto;padding:24px}}article{{padding:24px;border
 h1{{line-height:1.2;font-size:30px}}h2{{font-size:20px;margin:0 0 12px}}progress{{width:100%;accent-color:#007459}}
 div{{padding-top:12px;margin:12px 0 6px;border-top:1px solid #dfe7e1}}
 a,.ok{{color:#00634d}}a{{display:inline-block;margin-right:14px;overflow-wrap:anywhere;max-width:100%}}
-aside{{background:#fff1d8;border-radius:8px;padding:15px}}small{{color:#506860}}p{{margin:8px 0}}
+aside{{background:#fff1d8;border-radius:8px;padding:15px;overflow-wrap:anywhere}}small{{color:#506860}}p{{margin:8px 0}}
 </style></head><body><main><small>KINDLE SCRIBE　/　任务 {text(data['task_id'][:8])}{details}</small>
 <h1>{text(title)}</h1><article><h2>{STATES[data['state']]}　{text(label)}</h2>
 {progress}{''.join(sections)}</article><p><small>心跳 {text(data['heartbeat_at'])}　上次进展 {text(data['last_progress_at'])}</small></p>

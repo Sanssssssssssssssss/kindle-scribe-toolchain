@@ -20,6 +20,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from kindletool.comics.bundles import build, prepare_source, read_json, write_json
+from kindletool.tasks.errors import PipelineError, classify, enrich
 from kindletool.library.catalog import natural_key
 from kindletool.paths import CODE_ROOT, ROOT, TOOLS, library_path, relocate
 from kindletool.library.reading import ebook_name
@@ -206,7 +207,8 @@ def selected_chapters(source, selection=None, *, download_hashes=None, legacy_or
         first, last = row.get('first', 1), row.get('last', len(files))
         if (type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(files)
                 or any(p.suffix.lower() not in IMAGES for p in files)):
-            raise ValueError('Invalid inclusive image range for ' + label)
+            raise PipelineError('SELECTION_INVALID', 'Invalid inclusive image range for ' + label,
+                                chapter=label, available_pages=len(files))
         chosen = files[first-1:last]
         if seen.intersection(chosen):
             raise ValueError('Selection repeats an input page: ' + label)
@@ -227,7 +229,10 @@ def plan(args):
         raise ValueError('Page and size budgets must be positive.')
     chapters = []
     known = {}
-    selection = read_json(args.selection) if getattr(args, 'selection', None) else None
+    try:
+        selection = read_json(args.selection) if getattr(args, 'selection', None) else None
+    except (ValueError, UnicodeError) as exc:
+        raise PipelineError('SELECTION_INVALID', 'Invalid chapter selection JSON.', reason='invalid_json') from exc
     if getattr(args, 'selection', None) and not isinstance(selection, list):
         raise ValueError('Expected a JSON array of chapter selections.')
     for index, (label, files) in enumerate(selected_chapters(source, selection, download_hashes=known), 1):
@@ -391,7 +396,7 @@ def checked_build(job, profile=None, *, verify_files=False):
             if digest(book['file']) != book['sha256']:
                 raise ValueError('A compiled bundle differs from its verification receipt.')
             if 'cover_sha256' in book and digest(book['cover']) != book['cover_sha256']:
-                raise ValueError('The compiled cover differs from its verification receipt.')
+                raise PipelineError('VERIFY_FAILED', 'The compiled cover differs from its verification receipt.', reason='cover')
             for row in book['source_books']:
                 if digest(row['local_file']) != row['sha256']:
                     raise ValueError('The cached chapter differs from its verification receipt.')
@@ -434,7 +439,10 @@ def build_job(job, workers=2):
             raise ValueError('The converted page count differs from the input: ' + chapter['label'])
         prepared.update(label=chapter['label'], authors=profile['authors'], source=row)
         if prepared['pages'] > profile['max_pages'] or prepared['resource_bytes'] > profile['max_bytes']:
-            raise ValueError('A chapter exceeds the stability budget; split this source into smaller chapters.')
+            raise PipelineError('CHAPTER_TOO_LARGE', 'A chapter exceeds the stability budget; split this source into smaller chapters.',
+                                chapter=chapter['label'], pages=prepared['pages'], max_pages=profile['max_pages'],
+                                max_bytes=profile['max_bytes'],
+                                limit='pages' if prepared['pages'] > profile['max_pages'] else 'bytes')
         write_json(job / 'unpacked' / row['sha256'][:16] / 'source.json', prepared)
         sources.append(row)
         prepared_chapters.append(prepared)
@@ -462,7 +470,8 @@ def verify_inventory(books, installed, inventory, device_id, *, partial=False):
         path = 'documents/KindleTool/' + book['series'] + '/' + Path(book['file']).name
         if (row['kindle_path'] != path or sizes.get(path) != book['bytes'] or row['bytes'] != book['bytes']
                 or not row.get('cover_verified') or row['sha256'] != book['sha256']):
-            raise ValueError('The independent device inventory or USB receipt differs from ' + book['title'])
+            raise PipelineError('VERIFY_FAILED', 'The independent device inventory or USB receipt differs from ' + book['title'],
+                                reason='readback')
 
 
 def checked_install(job):
@@ -634,8 +643,13 @@ def execute(args, job):
             result = verify(job, args.target)
         except (ValueError, OSError, KeyError, TypeError, IndexError, AttributeError, RuntimeError,
                 struct.error, OverflowError) as exc:
+            stage = 'verify_' + args.target
+            failure = enrich(classify(exc, stage).outcome(), stage=stage)
+            # Keep the original result shape for scripts consuming the legacy verifier.
             print(json.dumps({'schema_version': 1, 'state': 'failed', 'target': args.target,
-                              'error': str(exc)}, ensure_ascii=False))
+                              'error': str(exc) if args.target != 'tags' else failure['error']['message'],
+                              'issue': failure['error'], 'next_action': failure['next_action'],
+                              'reply': failure['reply']}, ensure_ascii=False))
             return 1
         print(json.dumps(result, ensure_ascii=False))
         return 0

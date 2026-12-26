@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.comics.workflow import IMAGES, check_inputs, digest, read_profile
 from kindletool.paths import ROOT
+from kindletool.tasks.errors import PipelineError
 
 
 def pdf_module():
@@ -43,11 +44,12 @@ def readback(file, book):
         if (doc.is_repaired or doc.page_count != book['pages'] or doc.get_toc() != book['toc']
                 or doc.metadata['title'] != book['title'] or doc.metadata['author'] != book['author']
                 or len(book['images']) != doc.page_count):
-            raise ValueError('PDF metadata, page count or bookmarks changed.')
+            raise PipelineError('VERIFY_FAILED', 'PDF metadata, page count or bookmarks changed.', reason='metadata')
         for n, expected in enumerate(book['images']):
             refs = doc.get_page_images(n)
             if len(refs) != 1 or sha256(doc.xref_stream_raw(refs[0][0])).hexdigest() != expected:
-                raise ValueError(f'PDF image order or content failed at page {n+1}.')
+                raise PipelineError('VERIFY_FAILED', f'PDF image order or content failed at page {n+1}.',
+                                    reason='page_order', page=n+1)
         for n in {i[2]-1 for i in book['toc']} | {doc.page_count-1}:
             page = doc[n]
             if not page.get_pixmap(matrix=pdf_module().Matrix(.2, .2)).samples:
@@ -69,7 +71,8 @@ def validate_book(file, book, profile, chapters, n):
             or book['title'] != f"{profile['series']} - {n:02d}" or book['author'] != ' & '.join(profile['authors'])
             or book['pages'] > profile['max_pages'] or file.stat().st_size > profile['max_bytes']
             or digest(file) != book['sha256']):
-        raise ValueError('The desktop copy does not match the ordered plan or size limits.')
+        raise PipelineError('VERIFY_FAILED', 'The desktop copy does not match the ordered plan or size limits.',
+                            reason='digest', volume=n)
     readback(file, book)
 
 
@@ -165,7 +168,11 @@ def build_pdf(job, workers):
                         if os.environ.get('KINDLETOOL_TASK_EVENTS') == '1':
                             print(json.dumps({'pdf_chapters': end}), flush=True)
                     if start == end:
-                        raise ValueError('A chapter exceeds the PDF budget. Split it with --selection.')
+                        pages = len(chapter['files'])
+                        raise PipelineError('CHAPTER_TOO_LARGE', 'A chapter exceeds the PDF budget. Split it with --selection.',
+                                            chapter=chapter['label'], pages=pages, max_pages=profile['max_pages'],
+                                            max_bytes=profile['max_bytes'],
+                                            limit='pages' if pages > profile['max_pages'] else 'bytes')
                     toc = expected_toc(chapters[start:end])
                     author = ' & '.join(profile['authors'])
                     doc.set_toc(toc)

@@ -12,7 +12,7 @@ from kindletool.library import coverage, updates
 from kindletool.library.reading import FINISHED_WANTS
 from kindletool.library.update_view import describe, STATES
 from kindletool.paths import ROOT
-from kindletool.tasks.errors import Problem, classify
+from kindletool.tasks.errors import Problem, classify, enrich
 from kindletool.tasks.navigation import write_reading_page
 from kindletool.tasks.progress import exclusive, snapshot
 
@@ -214,6 +214,15 @@ def main(argv):
             data['next_action'] = dict(owner='agent', action='correct_options', message='请查看 library overview --help。')
         elif problem.code == 'TASK_BUSY':
             data['next_action'] = dict(owner='agent', action='wait', message='等当前查新或书架刷新结束。')
+    if data.get('error'):
+        data = enrich(data, stage='overview')
+    elif 'counts' in data:
+        n = data['counts']
+        data['reply'] = f"书架已整理 {n['series']} 套、{n['files']} 册，未完成任务 {n['pending_tasks']} 个。"
+        if data['state'] == 'partial':
+            notices = [w for w in data['warnings'] if not w.startswith('请手动打开 ')]
+            data.update(updates.partial_feedback(n['updates'] if data['refreshed'] else {}, notices,
+                                                 data['reply'], open_failed=len(notices) != len(data['warnings'])))
     if args and args.text:
         display(data, args.details or args.title)
     else:

@@ -8,12 +8,10 @@ import time
 
 from kindletool.comics.bundles import read_json, write_json
 from kindletool.library import storage
-from .errors import Problem
+from .errors import Problem, enrich
+from .issues import EXITS, LABELS
 from .view import write_report
 
-LABELS = {'plan': '规划', 'pdf': '制作 PDF', 'native': '转换章节', 'bind': '合订',
-          'inventory': '设备盘点', 'usb': '传书回读', 'archive': '归档移出',
-          'audit': '核对书目', 'tags': '系列标签', 'cleanup': '移出旧标签', 'done': '交付'}
 HEARTBEAT = 10
 
 
@@ -33,21 +31,45 @@ def exclusive(path):
         yield
 
 
+def _read_status(path):
+    try:
+        data = read_json(path)
+    except ValueError as exc:
+        raise Problem('TASK_RECORD_INVALID') from exc
+    if not isinstance(data, dict) or not isinstance(data.get('state'), str) or data['state'] not in EXITS:
+        raise Problem('TASK_RECORD_INVALID')
+    status = EXITS[data['state']]
+    records = data.get('receipts', {})
+    error = data.get('error')
+    if (data.setdefault('exit_code', status) != status or not isinstance(records, dict)
+            or any(not isinstance(r, dict) or 'path' not in r or 'count' not in r for r in records.values())
+            or not isinstance(data.get('next_action') or {}, dict)
+            or not isinstance(data.get('stage', ''), str)
+            or bool(status) != bool(error)
+            or (error and (not isinstance(error, dict) or not isinstance(error.get('code'), str)))):
+        raise Problem('TASK_RECORD_INVALID')
+    return data
+
+
 def snapshot(job):
     path = job / 'status.json'
     if not path.is_file():
         raise Problem('TASK_MISSING')
-    data = read_json(path)
+    data = _read_status(path)
     if data['state'] == 'running':
         try:
             with exclusive(job / '.task.lock'):
-                data = read_json(path)
+                data = _read_status(path)
                 if data['state'] == 'running':
                     data.update(Problem('INTERRUPTED').outcome())
         except Problem as exc:
             if exc.code != 'TASK_BUSY':
                 raise
-    return data
+    # Keep old status files intact. A lost worker may have left a running reply.
+    try:
+        return enrich(data)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise Problem('TASK_RECORD_INVALID') from exc
 
 
 def render(data, mode):
@@ -55,18 +77,22 @@ def render(data, mode):
         return
     event = {k: data[k] for k in ('task_id', 'seq', 'state', 'stage', 'done', 'total', 'unit',
                                    'heartbeat_at', 'last_progress_at', 'usb_released', 'free_bytes',
-                                   'error', 'next_action') if k in data}
+                                   'error', 'next_action', 'reply') if k in data}
     if mode == 'events':
+        if event.get('error'):
+            # Keep diagnostics in status.json, out of live notifications.
+            event['error'] = {**event['error'], 'detail': event['error']['message']}
         print(json.dumps(event, ensure_ascii=False), file=sys.stderr, flush=True)
         return
-    done, total = event['done'], event['total']
+    done, total = event.get('done', 0), event.get('total', 0)
     n = min(18, 18 * done // total) if total else 0
     bar = '█' * n + '░' * (18 - n)
-    count = f'[{bar}] {done}/{total} {event["unit"]}' if total else '…'
+    count = f'[{bar}] {done}/{total} {event.get("unit", "")}' if total else '…'
     symbol = {'completed': '✓', 'running': '▶', 'planned': '◇'}.get(event['state'], '!')
-    label = LABELS.get(event['stage'], event['stage'].replace('verify_', '校验 '))
-    msg = f'{symbol} {label} {count}'
-    if event.get('usb_released'):
+    label = LABELS.get(event.get('stage'), '任务')
+    msg = (f'! {event["error"]["code"]}  {event["reply"]}' if event.get('error')
+           else f'{symbol} {label} {count}')
+    if event.get('usb_released') and not event.get('error'):
         msg += '  USB 可拔线'
     update = sys.stderr.isatty() and event['state'] == 'running'
     print(('\r' if sys.stderr.isatty() else '') + msg.ljust(58),
@@ -77,9 +103,9 @@ def watch(job, mode):
     last = None
     while True:
         data = snapshot(job)
-        if (data['seq'], data['state']) != last:
+        if (data.get('seq'), data['state']) != last:
             render(data, mode)
-            last = (data['seq'], data['state'])
+            last = (data.get('seq'), data['state'])
         if data['state'] != 'running':
             return data
         time.sleep(0.5)
@@ -123,6 +149,8 @@ class Reporter:
             if not heartbeat:
                 self.data['last_progress_at'] = stamp
             self.data.update(updates, heartbeat_at=stamp, seq=self.data.get('seq', 0) + 1)
+            if not heartbeat or 'reply' not in self.data:
+                self.data.update(enrich(self.data))
             view = self.job / 'progress.html'
             visible = tuple(self.data.get(k) for k in ('stage', 'state', 'done', 'total', 'usb_released'))
             if self.data['state'] != 'running' or time.monotonic() - self.last_page > 1 or updates.get('usb_released'):

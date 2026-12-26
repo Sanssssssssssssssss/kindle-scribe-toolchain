@@ -2,24 +2,48 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
 from kindletool.comics.upscale import ENGINES
 from kindletool.paths import ROOT, library_path
 from kindletool.library import storage
-from .errors import Problem, classify
+from .errors import Problem, classify, enrich, explain
 from .navigation import locate
-from .progress import snapshot, watch
+from .progress import LABELS, snapshot, watch
+from .view import STATES
 
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise Problem('INVALID_OPTIONS', message)
+        # Only quote option names in public replies. Values can contain private paths.
+        flags = list(dict.fromkeys(re.findall(r'--[A-Za-z][A-Za-z0-9-]*', message)))
+        context = {}
+        if flags and 'not allowed with argument' in message:
+            context = dict(reason='conflict', options=flags)
+        elif flags and 'required' in message:
+            context = dict(reason='required', missing_options=flags)
+        elif flags and 'invalid choice' in message:
+            action = next((a for a in self._actions if flags[0] in a.option_strings), None)
+            context = dict(reason='choice', option=flags[0], choices=list(action.choices or ()) if action else [])
+        elif flags and 'expected one argument' in message:
+            context = dict(reason='missing_value', option=flags[0])
+        elif flags and 'invalid int value' in message:
+            context = dict(reason='integer', option=flags[0])
+        elif flags and 'unrecognized arguments' in message:
+            context = dict(reason='unknown_option', option=flags[0])
+        context.setdefault('reason', 'argument_parse')
+        raise Problem('INVALID_OPTIONS', '命令行参数有误。', **context)
 
 
 def parser():
     top = Parser(prog='kindle.py task', description=__doc__, allow_abbrev=False)
     actions = top.add_subparsers(dest='action', required=True)
+    lookup = actions.add_parser('explain', help='离线查询错误原因和处理办法', allow_abbrev=False)
+    lookup.add_argument('code', help='错误码，例如 DEVICE_FULL')
+    output = lookup.add_mutually_exclusive_group()
+    output.add_argument('--text', action='store_true', help='仅显示中文说明')
+    output.add_argument('--json', action='store_true', help='返回结构化说明（默认）')
     listing = actions.add_parser('list', help='列出本机任务及待处理事项', allow_abbrev=False)
     listing.add_argument('--root', type=library_path, default=ROOT / 'reading' / 'jobs')
     listing.add_argument('--title')
@@ -87,29 +111,50 @@ def list_tasks(args):
             continue
         try:
             data = snapshot(path.parent)
-        except (Problem, ValueError, KeyError, OSError):
-            data = {'job': str(path.parent), 'state': 'unreadable'}
+        except (Problem, ValueError, KeyError, OSError) as exc:
+            data = enrich({**classify(exc, 'status').outcome(), 'job': str(path.parent),
+                           'state': 'unreadable'}, stage='status')
         if args.title and title_key(args.title) not in title_key(data.get('title', '')):
             continue
+        data.setdefault('job', str(path.parent))
         row = {k: data[k] for k in ('task_id', 'job', 'title', 'state', 'stage', 'done', 'total', 'unit',
-                                     'next_action', 'report', 'reading_page', 'usb_released', 'heartbeat_at') if k in data}
+                                     'reply', 'next_action', 'report', 'reading_page', 'usb_released',
+                                     'heartbeat_at') if k in data}
+        if data.get('error'):
+            row['error'] = {k: data['error'][k] for k in ('code', 'category', 'stage', 'message', 'retryable')}
         row['volumes'] = {fmt: r['count'] for fmt, r in data.get('receipts', {}).items()}
         items.append(row)
         if len(items) == args.limit:
             break
-    return dict(schema_version=1, state='completed', exit_code=0, tasks=items)
+    failures = sum(bool(row.get('error')) for row in items)
+    reply = f'列出 {len(items)} 项任务。' if items else '没有找到匹配的任务。'
+    if failures:
+        reply += f'其中 {failures} 项需要处理。'
+    return dict(schema_version=1, state='completed', exit_code=0, tasks=items, reply=reply)
 
 
 def show(data):
     if 'tasks' in data:
+        print(data['reply'])
         for item in data['tasks']:
-            print(f"{item['state']}  {item.get('title', '')}  {item['job']}")
+            print(f"{STATES.get(item['state'], '状态不可读')}  {item.get('title', '')}  {item['job']}")
+            if item.get('error'):
+                print(f"  {item['error']['code']}  {item['reply']}")
         return
-    print(f"{data['state']}  {data.get('title', '')}  {data.get('task_id', '')}")
-    if data.get('stage'):
-        print(f"{data['stage']}  {data['done']}/{data['total']} {data['unit']}" if data['total'] else data['stage'])
+    print(f"{STATES.get(data['state'], data['state'])}  {data.get('title', '')}  {data.get('task_id', '')}".rstrip())
+    if data.get('error'):
+        error = data['error']
+        print(f"{error['code']}  {data['reply']}")
+        if error['code'] == 'CHAPTER_AMBIGUOUS':
+            candidates = error.get('context', {}).get('candidates', [])
+            if candidates:
+                print('候选项  ' + '、'.join(candidates))
+    elif data.get('stage'):
+        label = LABELS.get(data['stage'], data['stage'])
+        print(f"{label}  {data.get('done', 0)}/{data['total']} {data.get('unit', '')}" if data.get('total') else label)
     for target, receipt in data.get('receipts', {}).items():
-        print(f"✓ {target}  {receipt['count']} 册  {receipt['path']}")
+        count = '' if data.get('error') else f"{receipt['count']} 册  "
+        print(f"✓ {target}  {count}{receipt['path']}")
     for edition, row in data.get('locations', {}).items():
         match = data['matches'][edition]
         note = '（合并项起点）' if match['kind'] == 'range' else ''
@@ -117,15 +162,11 @@ def show(data):
               + (f"  第 {row['page']} 页" if 'page' in row else ''))
     if data.get('reading_page'):
         print('阅读目录  ' + data['reading_page'])
-    if data.get('usb_released'):
-        print('✓ USB 可拔线')
-    if data.get('tags'):
+    if data.get('usb_released') and not data.get('error'):
+        print('✓ 本任务的 USB 步骤已结束')
+    if data.get('tags') and not data.get('error'):
         print('账号标签已核对提交记录及成员总数。设备界面待确认。')
-    if data.get('error'):
-        print('! ' + data['error']['code'] + '  ' + data['error']['detail'])
-        if data['error']['code'] == 'CHAPTER_AMBIGUOUS':
-            print('候选项  ' + '、'.join(data['error']['context']['candidates']))
-    if data.get('next_action'):
+    if data.get('next_action') and not data.get('error'):
         print('→ ' + data['next_action']['message'])
     if data.get('report'):
         print('▤ ' + data['report'])
@@ -135,25 +176,33 @@ def main(argv):
     args = None
     try:
         args = parser().parse_args(argv)
-        job = args.job.resolve() if args.action != 'list' else None
+        job = args.job.resolve() if hasattr(args, 'job') else None
         mode = getattr(args, 'progress', 'off')
         if mode == 'auto':
             mode = 'bar' if sys.stderr.isatty() else 'off'
-        if args.action == 'list':
+        if args.action == 'explain':
+            data = explain(args.code)
+        elif args.action == 'list':
             data = list_tasks(args)
         elif args.action == 'watch':
             data = watch(job, mode)
         elif args.action in ('status', 'locate'):
             data = snapshot(job)
             if args.action == 'locate':
-                data = locate(data, args.chapter)
+                data = enrich(locate(data, args.chapter), stage='locate')
         else:
             from .runner import execute
             data = execute(job, args.action, options(args), mode)
     except (Exception, KeyboardInterrupt) as exc:
-        data = storage.check() or {'schema_version': 1, **classify(exc, 'cli').outcome()}
-    if args and args.text:
-        show(data)
+        lookup = argv and argv[0] == 'explain'
+        problem = None if lookup else storage.check()
+        stage = {'locate': 'locate', 'status': 'status', 'watch': 'status'}.get(args.action, 'cli') if args else 'cli'
+        data = enrich(problem or {'schema_version': 1, **classify(exc, stage).outcome()}, stage=stage)
+    if (args and args.text) or (args is None and '--text' in argv and '--json' not in argv):
+        if args and args.action == 'explain':
+            print(data['reply'])
+        else:
+            show(data)
     else:
         print(json.dumps({key: value for key, value in data.items() if key != 'index'}, ensure_ascii=False))
     return data['exit_code']

@@ -9,6 +9,8 @@ description: 用 Windows CLI 打开漫画书架、按话续读、查更新、找
 
 **本机任务优先用 [task](references/tasks.md)**。先用 `task list --title "书名"` 查已做版本。一次 `task run` 等待到完成或返回具体问题。任务中给用户 `<任务目录>/progress.html`。跨会话通过 `task watch` 等待，按 `error.code` 和 `next_action` 决定下一步，避免循环查询。旧任务可沿用原命令。
 
+**向用户反馈**。以 `reply` 为依据，先给已核验进度和受阻原因，再说明谁来处理及下一步。优先自行完成已授权的操作。需要用户参与时一次只问当前缺少的决定或操作。任务错误按 [重试规则](references/tasks.md#交互与错误) 处理，保留原有投递范围。
+
 | 用户的目的 | 执行范围 | 完成依据 |
 | --- | --- | --- |
 | 迁移书库、外置盘断线或盘符变化 | 先查 `library storage`，按[外置书库](references/setup.md#外置书库)核对目录和标识。挂载失败时暂停读写 | `doctor --require storage`、迁移校验、书架与旧任务复查 |

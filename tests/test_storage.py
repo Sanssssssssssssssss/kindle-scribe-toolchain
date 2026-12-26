@@ -41,13 +41,34 @@ class ExternalStorage(unittest.TestCase):
         self.new.rename(other)
         err = self.invoke('library', 'overview', code=5)
         self.assertEqual(err['error']['code'], 'LIBRARY_OFFLINE')
+        self.assertEqual(err['error']['context']['reason'], 'missing_root')
+        check = self.invoke('doctor', '--require', 'storage', code=1)
+        self.assertEqual(check['exit_code'], 1)
+        self.assertEqual(check['error']['code'], 'LIBRARY_OFFLINE')
+        self.assertIn('library_available', check['missing'])
+        text = subprocess.run([sys.executable, CLI, 'task', 'list', '--text'], env=self.env, cwd=self.base,
+                              capture_output=True, encoding='utf-8', timeout=15)
+        self.assertEqual(text.returncode, 5)
+        self.assertEqual(text.stdout.strip(), err['reply'])
+        self.assertIn('书库', text.stdout)
         self.assertFalse(self.new.exists())
         self.new.mkdir()
         marker = self.new / '.kindle-library-id'
-        marker.write_text(str(uuid4()))
+        check = self.invoke('library', 'storage', '--attach', self.new, '--init', code=5)
+        self.assertEqual(check['error']['context']['reason'], 'marker_missing')
+        self.assertFalse(marker.exists())
+        marker.write_bytes(b'\xff')
+        check = self.invoke('library', 'storage', '--attach', self.new, '--init', code=5)
+        self.assertEqual(check['error']['context']['reason'], 'marker_invalid')
+        self.assertEqual(marker.read_bytes(), b'\xff')
+        wrong_id = str(uuid4())
+        marker.write_text(wrong_id)
         for command in [('task', 'list'), ('library', 'storage', '--attach', self.new, '--init')]:
             err = self.invoke(*command, code=5)
             self.assertEqual(err['error']['code'], 'LIBRARY_MISMATCH')
+            self.assertEqual(err['error']['context']['reason'], 'wrong_library')
+            self.assertNotIn(wrong_id, json.dumps(err))
+            self.assertNotIn(json.loads(config)['library_id'], json.dumps(err))
         self.assertEqual(list(self.new.iterdir()), [marker])
         override = dict(self.env, KINDLETOOL_HOME=str(self.base / 'temporary'))
         err = self.invoke('library', 'storage', '--attach', other, code=5, env=override)
@@ -62,6 +83,40 @@ class ExternalStorage(unittest.TestCase):
         self.assertTrue(check['protected'])
         self.assertEqual(Path(check['data_root']), other)
         self.assertEqual(Path(check['tools_root']), self.base / 'tools')
+
+    def test_storage_usage_and_broken_settings_never_replace_the_configuration(self):
+        broken = self.invoke('library', 'storage', '--attach', code=2)
+        self.assertEqual(broken['error']['context']['reason'], 'invalid_arguments')
+        self.new.mkdir()
+        self.config.write_bytes(b'{"data_root":')
+        for script in (CLI, CODE / 'kindle.py'):
+            p = subprocess.run([sys.executable, script, 'library', 'storage', '--attach', self.new, '--init'],
+                               env=self.env, cwd=self.base, encoding='utf-8', capture_output=True, timeout=15)
+            self.assertEqual(p.returncode, 5)
+            self.assertEqual(p.stderr, '')
+            self.assertEqual(json.loads(p.stdout)['error']['context']['reason'], 'invalid_config')
+        self.assertEqual(self.config.read_bytes(), b'{"data_root":')
+        self.assertFalse(list(self.new.iterdir()))
+        self.config.write_text('{"data_root":null}')
+        broken = self.invoke('library', 'storage', '--attach', self.new, '--init', code=5)
+        self.assertEqual(broken['error']['context']['reason'], 'invalid_config')
+        self.assertFalse(list(self.new.iterdir()))
+
+    def test_doctor_distinguishes_runtime_from_missing_native_components(self):
+        self.old.mkdir()
+        bare = subprocess.run([sys.executable, '-S', CODE / 'kindle.py', 'doctor', '--require', 'desktop'],
+                              cwd=self.base, env=self.env, encoding='utf-8', capture_output=True, timeout=15)
+        self.assertEqual(bare.returncode, 1, bare.stderr)
+        result = json.loads(bare.stdout)
+        self.assertEqual(result['next_action']['action'], 'check_runtime')
+        self.assertIn('pdf_reader', result['error']['context']['missing'])
+        self.assertEqual(self.invoke('doctor', '--require', 'desktop')['missing'], [])
+        native = self.invoke('doctor', '--require', 'native', code=1)
+        self.assertEqual(native['exit_code'], 1)
+        self.assertEqual(native['error']['code'], 'DEPENDENCY_MISSING')
+        self.assertEqual(native['error']['context']['capability'], 'native')
+        self.assertIn('kindlegen', native['missing'])
+        self.assertIn('--kindlegen', native['next_action']['message'])
 
     def test_relocate_real_pdf_with_original_inputs_and_resume(self):
         source = self.old / 'inbox/星港'

@@ -13,6 +13,7 @@ from kindletool.comics.verification import verify
 from kindletool.comics.workflow import read_profile
 from kindletool.paths import CODE_ROOT, ROOT, SITE, relocate
 from .errors import Problem, classify
+from .issues import ISSUES
 from .editions import edition_books, index_books
 from .navigation import write_reading_page
 from .progress import Reporter, exclusive, now, stream_events
@@ -46,9 +47,11 @@ def validate(options):
         if set(options) - {'from_job', 'format', 'workers', 'install', 'tags', 'remove', 'device_id', 'cleanup_tags'}:
             raise Problem('PLAN_CONFLICT', '--from-job 沿用原计划的处理参数。')
     elif not all(options.get(k) for k in ('input', 'title', 'author')):
-        raise Problem('INVALID_OPTIONS', '新建任务需要 --input、--title 和 --author，或 --from-job。')
-    if 'input' in options and not Path(options['input']).exists():
-        raise Problem('INPUT_MISSING')
+        missing = ['--' + k for k in ('input', 'title', 'author') if not options.get(k)]
+        raise Problem('INVALID_OPTIONS', '补齐参数，或用 --from-job 复用已有计划。', missing_options=missing)
+    for field in ('input', 'selection'):
+        if field in options and not Path(options[field]).exists():
+            raise Problem('INPUT_MISSING', field=field, path=options[field])
     if options.get('format') != 'native' and options.get('crop'):
         raise Problem('INVALID_OPTIONS', 'PDF 需要 --crop 0。')
 
@@ -63,6 +66,7 @@ def invoke(work, action, report, extra=()):
     converted = {int(p.parent.name) for p in (work / 'chapters').glob('*/conversion.json')
                  if p.parent.name.isdecimal()} if action == 'build' else set()
     diagnostics = deque(maxlen=6)
+    failure = None
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                           text=True, encoding='utf-8', errors='replace') as process:
         try:
@@ -73,8 +77,20 @@ def invoke(work, action, report, extra=()):
                     diagnostics.append(line.strip()[:400])
                 else:
                     if isinstance(row, dict):
-                        stream_events(report, row, converted)
+                        issue = row.get('task_failure') or row.get('error')
+                        if isinstance(issue, dict) and issue.get('code') in ISSUES:
+                            failure = issue
+                        else:
+                            stream_events(report, row, converted)
             if process.wait():
+                if action == 'install' and diagnostics and (not failure or failure['code'] == 'DEVICE_IO'):
+                    # The USB worker can launch a Calibre subprocess. Its diagnostics
+                    # carry the actual failure, while CalledProcessError only has an exit code.
+                    detailed = classify(ValueError('\n'.join(diagnostics)), 'usb')
+                    if detailed.code != 'DEVICE_IO':
+                        raise detailed
+                if failure:
+                    raise Problem(failure['code'], failure.get('detail', ''), **(failure.get('context') or {}))
                 raise ValueError('\n'.join(diagnostics) or f'{action} returned {process.returncode}')
         except BaseException:
             if process.poll() is None:
@@ -178,8 +194,16 @@ def execute(job, action, options, mode):
                     'job': str(job), 'pipeline_job': str(work), 'started_at': now(), 'receipts': {},
                     'usb_released': False, 'device_ui_verified': False, 'attempts': 0}
         else:
-            plan = read_json(plan_path, raw=True)
-            data = read_json(job / 'status.json', raw=True)
+            try:
+                plan = read_json(plan_path, raw=True)
+                data = read_json(job / 'status.json', raw=True)
+            except (ValueError, FileNotFoundError) as exc:
+                raise Problem('TASK_RECORD_INVALID') from exc
+            if (not isinstance(plan, dict) or not isinstance(plan.get('options'), dict)
+                    or not {'home', 'site', 'task_id', 'work'} <= plan.keys()
+                    or not isinstance(data, dict) or not isinstance(data.get('receipts'), dict)
+                    or not {'job', 'task_id', 'plan_hash', 'pipeline_job', 'attempts'} <= data.keys()):
+                raise Problem('TASK_RECORD_INVALID')
             if options or action == 'plan' or data['plan_hash'] != checksum(plan):
                 raise Problem('PLAN_CONFLICT')
             plan, data = relocate(plan), relocate(data)
