@@ -82,6 +82,12 @@ The default output is one JSON document on stdout. Use `--text` for a terminal s
 
 Keep the data directory when upgrading. Replace the code and check the paths and dependencies with `doctor`. If you installed a copied skill, rerun setup with `--install-skill`. Reports and logs can expose personal titles, file paths and device information. Keep them local. See the [contributing guide](../CONTRIBUTING.md) for the verification workflow.
 
+### Responding to a failure
+
+Start with `reply`, a short message in Chinese. If a chapter has 43 pages and the volume limit is 40, the message names the chapter and gives both counts. Split the chapter or increase the limit in a new job. Run `python $cli task explain CHAPTER_TOO_LARGE` to look up a code offline.
+
+Route failures by `error.category`, `error.stage` and `error.code`. Check `next_action.owner` and `next_action.retry`. Wait for a busy resource (`wait`), recheck an interrupted job (`resume`), fix the cause (`after_fix`), use a fresh job for changed parameters (`new_task`), or stop automatic retries (`never`). For device space errors, `error.context.shortfall_bytes` includes the reserve. Keep successful results on `partial` and inspect `pending_actions`. Reserve `error.detail` for local diagnostics.
+
 ## 5. Use an external drive
 
 1. Let active jobs finish. Run `python $cli library storage` to find the library, tools and available disk space. Record the series and file counts from `python $cli library overview --text`.

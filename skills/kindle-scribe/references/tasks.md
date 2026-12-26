@@ -66,6 +66,20 @@ python $cli task run --job $archive --archive-only --device-id $id --remove $old
 | 5 | blocked | 范围、归档或证据冲突，停止写入并核查 |
 | 6 | failed | 检查转换器和错误类型，保留任务 |
 
+第一次遇到某个错误码时可离线查询。示例命令为 `python $cli task explain DEVICE_FULL --text`。去掉 `--text` 可读 `issue` 中的分类与恢复方法。查询命令成功只表示找到了说明。
+
+`reply` 汇总本次已核验的成果、受阻步骤和下一步。用户需要做什么由 `next_action.owner` 决定。给用户显示简明原因 `error.message`，利用 `error.category` 分组，按 `error.code` 和 `error.stage` 分派处理。`error.detail` 可能含本机路径，仅供排障。查新或书架部分成功时，优先处理 `next_action`，其余事项见 `pending_actions`。
+
+| next_action.retry | 处理方式 |
+| --- | --- |
+| `wait` | 等资源释放，忙碌任务用 `task watch`，避免创建副本 |
+| `resume` | 先确认原进程已结束，按原计划复核续做 |
+| `after_fix` | 排除具体原因。未建计划时重发修正过的命令，已有计划时核对任务再续做 |
+| `new_task` | 修改参数需要新任务目录。变更版本、覆盖或投递前核对用户范围 |
+| `never` | 停止自动重试，先核对文件、回执或账号状态 |
+
+`error.retryable` 兼容原状态码，不能作为自动执行许可。例子中一话 43 页、每册最多 40 页时，`CHAPTER_TOO_LARGE` 在 `error.context` 返回章节名及实际页数和上限。可建议按页拆分这一话。设备空间不足看 `shortfall_bytes`，它已包含预留空间。
+
 固定读取 `schema_version=1`、`state`、`stage`、`error.code`、`error.context`、`next_action.owner/action/message`。参数错误可能发生在创建任务之前。严禁仅凭退出码宣布交付。错误定义见 `kindletool/tasks/errors.py`。
 
 - `DEVICE_MISSING`、`DEVICE_MULTIPLE`、`DEVICE_CHANGED` 分别要求接线、只留目标设备、接回原设备。`DEVICE_FULL` 返回需用、可用和预留字节。

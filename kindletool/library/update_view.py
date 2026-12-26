@@ -58,7 +58,7 @@ def summary(data):
 
 def display(data):
     if 'rows' not in data:
-        print(data.get('message') or data.get('error', {}).get('detail', ''))
+        print(data.get('reply') or data.get('message') or data.get('error', {}).get('detail', ''))
         return
     print(data['checked_at'], '　', summary(data), '　暂停', data['paused'])
     if data.get('paused_titles'):

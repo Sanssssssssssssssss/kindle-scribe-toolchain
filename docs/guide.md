@@ -80,6 +80,12 @@ python $cli library overview --title 'Starport' --text
 
 从旧版本升级时保留数据目录，替换代码后运行 `doctor` 核对路径和依赖。复制式安装的技能需重新运行带 `--install-skill` 的安装命令。报告、索引和日志可能含私人书名、绝对路径或设备信息，只在本机保存。开发与反馈见[贡献指南](../CONTRIBUTING.md)。
 
+### 遇到错误时
+
+先看 `reply`。例如制作 PDF 时某一话有 43 页，每册上限为 40 页，回复会指出具体章节和页数，建议拆分该话或调高上限。修改预算需另建任务。要查询某个错误码，运行 `python $cli task explain CHAPTER_TOO_LARGE --text`，外接盘断开时也能查。
+
+自动化按 `error.category`、`error.stage` 和 `error.code` 定位原因，按 `next_action.owner` 和 [重试规则](../skills/kindle-scribe/references/tasks.md#交互与错误) 决定下一步。设备空间缺口 `error.context.shortfall_bytes` 已计入预留量。书架或查新返回 `partial` 时，保留成功项，按 `pending_actions` 处理异常。原始诊断 `error.detail` 只供排障。
+
 ## 5. 把书库放在外置盘
 
 1. 等当前任务结束。用 `python $cli library storage` 查看书库目录、工具目录和磁盘可用空间，用 `python $cli library overview --text` 记下系列数和文件数。

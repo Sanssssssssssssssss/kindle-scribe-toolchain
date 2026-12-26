@@ -67,7 +67,18 @@ def run_manga(args, root):
     action = args.manga_action
     if action == 'pipeline':
         from kindletool.comics.workflow import main
-        return main(['--help'] if args.pipeline_help else args.arguments)
+        arguments = ['--help'] if args.pipeline_help else args.arguments
+        if not arguments or os.environ.get('KINDLETOOL_TASK_EVENTS') != '1':
+            return main(arguments)
+        from kindletool.tasks.errors import classify
+        stage = {'build': 'native', 'install': 'usb', 'link-reading': 'usb'}.get(arguments[0], arguments[0])
+        try:
+            return main(arguments)
+        except Exception as exc:
+            # Only send the typed failure. Raw converter and account output stays out of task events.
+            error = classify(exc, stage).outcome()['error']
+            print(json.dumps({'task_failure': error}, ensure_ascii=False), flush=True)
+            return 1
 
     if action == 'organize':
         return subprocess.call([sys.executable, str(CODE_ROOT / 'kindletool/comics/bundles.py'), *args.arguments],

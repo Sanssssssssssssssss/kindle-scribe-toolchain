@@ -15,7 +15,7 @@ from kindletool.comics.bundles import read_json, write_json
 from kindletool.library.coverage import collect, compare, fingerprint, identity, import_native, labels
 from kindletool.library.reading import title_key
 from kindletool.paths import CODE_ROOT, ROOT
-from kindletool.tasks.errors import Problem
+from kindletool.tasks.errors import Problem, classify, enrich
 from kindletool.tasks.progress import exclusive
 
 MESSAGES = {
@@ -338,6 +338,25 @@ def configure(root, store, bindings, args):
                 binding=record, message='已更新本机查询设置。')
 
 
+def partial_feedback(counts, warnings, summary, *, open_failed=False):
+    actions = []
+    for key, n, retry, action, message in (
+        ('local', len(warnings), 'after_fix', 'inspect_receipts', '条本地记录异常，先核对回执和文件。'),
+        ('failed', counts.get('failed', 0), 'after_fix', 'review_failed', '套查询失败，按各套的错误码处理。'),
+        ('unmatched', counts.get('unmatched', 0), 'after_fix', 'match_edition', '套缺少匹配，核对系列名和版本。'),
+    ):
+        if n:
+            actions.append(dict(owner='agent', action=action, retry=retry, reason=key, count=n,
+                                message=f'{n} {message}'))
+    if open_failed:
+        actions.append(dict(owner='user', action='open_report', retry='never', reason='viewer',
+                            message='书架已生成，自动打开失败。请手动打开 report 中的文件。'))
+    if not actions:
+        return dict(reply=summary + '请查看报告中的待处理项。')
+    return dict(reply=summary + ''.join(a['message'] for a in actions),
+                next_action=actions[0], pending_actions=actions)
+
+
 def main(argv):
     from kindletool.library.update_view import display
     args = None
@@ -350,8 +369,16 @@ def main(argv):
                 raise Problem('TASK_MISSING', '请先运行 updates check。')
             result = read_json(path)
             if (not isinstance(result, dict) or not isinstance(result.get('rows'), list)
-                    or result.get('exit_code') not in (0, 2, 4)):
-                raise Problem('VERIFY_FAILED', '上次整库结果损坏，请核对 library.json。')
+                    or result.get('exit_code') not in (0, 2, 4)
+                    or result.get('state') not in ('completed', 'partial')
+                    or not isinstance(result.get('counts'), dict)
+                    or not isinstance(result.get('warnings'), list)
+                    or not {'checked_at', 'report', 'paused', 'checked'} <= result.keys()
+                    or result['checked'] != len(result['rows'])
+                    or any(not isinstance(row, dict) or not isinstance(row.get('state'), str)
+                           or not isinstance(row.get('title'), str) for row in result['rows'])
+                    or Counter(row['state'] for row in result['rows']) != result['counts']):
+                raise Problem('VERIFY_FAILED', '上次整库结果损坏，请核对 library.json。', reason='receipt')
         elif args.action == 'check':
             def progress(row, done, total):
                 if args.text:
@@ -374,10 +401,23 @@ def main(argv):
             result['next_action'] = dict(owner='agent', action='check_local_title', message='核对本机书库的完整系列名。')
         elif exc.code == 'TASK_MISSING':
             result['next_action'] = dict(owner='agent', action='request_check', message='如需联网查询，请先运行 updates check。')
+        elif exc.code == 'VERIFY_FAILED':
+            result['next_action'] = dict(owner='agent', action='inspect_receipts', message=exc.detail or '请核对本地查新记录。')
         elif exc.code == 'INVALID_OPTIONS':
             result['next_action'] = dict(owner='agent', action='correct_options', message='核对参数，请查看 updates --help。')
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        result = dict(schema_version=1, **Problem('VERIFY_FAILED', '读取或写入本地更新记录失败。').outcome())
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        problem = classify(exc, 'updates')
+        if problem.code == 'INTERNAL_ERROR':
+            problem = Problem('VERIFY_FAILED', '读取或写入本地更新记录失败。')
+        result = dict(schema_version=1, **problem.outcome())
+    if result.get('error'):
+        result = enrich(result, stage='updates')
+    elif 'rows' in result:
+        counts = result['counts']
+        result['reply'] = (f"已查 {result['checked']} 套，{counts.get('updates', 0)} 套有更新，"
+                           f"{counts.get('gaps', 0)} 套有缺章。")
+        if result['state'] == 'partial':
+            result.update(partial_feedback(counts, result['warnings'], result['reply']))
     if args and args.text:
         display(result)
     else:

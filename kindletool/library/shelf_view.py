@@ -19,7 +19,7 @@ def size(value):
 
 def display(data, details):
     if 'counts' not in data:
-        print(data['error']['code'], data['error']['detail'], data['next_action']['message'])
+        print(data['error']['code'], data['reply'])
         return
     n = data['counts']
     print(f"本机 {n['series']} 套 · {n['files']} 个文件 · {size(n['bytes'])}"

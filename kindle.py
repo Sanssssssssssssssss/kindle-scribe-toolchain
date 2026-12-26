@@ -11,7 +11,20 @@ import sys
 import tempfile
 
 
-from kindletool.paths import CODE_ROOT, ROOT, TOOLS, VERSION
+from kindletool.library import storage
+
+try:
+    from kindletool.paths import CODE_ROOT, ROOT, TOOLS, VERSION, CONFIG, _settings
+    if CONFIG.exists() and not CONFIG.is_file():
+        raise ValueError('Invalid configuration path')
+    storage.validate_config(_settings)
+except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+    if __name__ != '__main__':
+        raise
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding='utf-8')
+    raise SystemExit(storage.emit(storage.problem('invalid_config'), sys.argv[1:])) from None
+
 LIBRARY = ROOT / 'library'
 READY = ROOT / 'ready'
 PRIVATE_NETWORKS = tuple(IPv4Network(network) for network in (
@@ -157,14 +170,13 @@ def prepare_reading_file(source, destination, item):
 
 
 def main():
-    from kindletool.library import storage
     if sys.argv[1:3] == ['library', 'storage']:
         return storage.main(sys.argv[3:])
-    if sys.argv[1:2] not in ([], ['--help'], ['-h'], ['--version'], ['doctor']):
+    if (sys.argv[1:2] not in ([], ['--help'], ['-h'], ['--version'], ['doctor'])
+            and sys.argv[1:3] != ['task', 'explain']):
         unavailable = storage.check()
         if unavailable:
-            print(json.dumps(unavailable, ensure_ascii=False))
-            return unavailable['exit_code']
+            return storage.emit(unavailable, sys.argv[1:])
     if sys.argv[1:3] == ['library', 'overview']:
         from kindletool.library.overview import main as run_overview
         return run_overview(sys.argv[3:])
