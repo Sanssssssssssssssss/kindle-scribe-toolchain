@@ -1,3 +1,8 @@
+<h1 align="center">
+  <img src="./docs/assets/wordmark.svg" width="336" alt=""><br>
+  <sub>Kindle Scribe Toolchain</sub>
+</h1>
+
 <p align="center">
   <strong>简体中文</strong> &nbsp;·&nbsp; <a href="./README.en.md">English</a>
 </p>
@@ -6,20 +11,16 @@
   <img src="./docs/assets/scribe.webp" width="100%" alt="几页海岸列车漫画沿着红色书签，在电子阅读器上排成完整的一页">
 </p>
 
-<h1 align="center">Kindle Scribe Toolchain</h1>
-
 <p align="center">
-  在本机书架找漫画、查更新、按话续读。做成 PDF 或分册传到 Scribe，读完再归档。
+  <strong>合成一本漫画，每一话都有书签。</strong><br>
+  先用九页样书试读，再把自己的漫画做成带目录的 PDF 或分册传到 Scribe。
 </p>
 
 <p align="center">
-  <a href="#先在电脑上试读">先在电脑上试读</a> &nbsp;·&nbsp;
-  <a href="#交给-codex">交给 Codex</a> &nbsp;·&nbsp;
-  <a href="./docs/guide.md">使用手册</a> &nbsp;·&nbsp;
-  <a href="./docs/guide.md#5-把书库放在外置盘">外置书库</a> &nbsp;·&nbsp;
-  <a href="./skills/kindle-scribe/references/setup.md">Scribe 配置</a> &nbsp;·&nbsp;
-  <a href="./docs/optimization.md">超分实测</a>
+  <strong><a href="#先在电脑上试读">试读样书</a></strong> &nbsp;·&nbsp; <a href="#交给-codex">交给 Codex</a> &nbsp;·&nbsp; <a href="./docs/guide.md">使用手册</a> &nbsp;·&nbsp; <a href="./skills/kindle-scribe/references/setup.md">Scribe 配置</a>
 </p>
+
+在本机书架查更新、按话续读，读完再归档。
 
 ## 先在电脑上试读
 
@@ -68,6 +69,8 @@ python $cli task run --input $pages --job $job `
 | “第一册看完了，帮我收起来。” | 确认书目，备份书和可读取的阅读资料，校验后移除设备副本。 |
 
 原生分册需安装 `comics`、Calibre 和 KindleGen。同步标签需安装 `account` 并登录亚马逊。
+
+[外置书库](./docs/guide.md#5-把书库放在外置盘) · [超分实测](./docs/optimization.md)
 
 ---
 

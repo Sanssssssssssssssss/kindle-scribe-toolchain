@@ -1,3 +1,8 @@
+<h1 align="center">
+  <img src="./docs/assets/wordmark.svg" width="336" alt=""><br>
+  <sub>Kindle Scribe Toolchain</sub>
+</h1>
+
 <p align="center">
   <a href="./README.md">简体中文</a> &nbsp;·&nbsp; <strong>English</strong>
 </p>
@@ -6,20 +11,16 @@
   <img src="./docs/assets/scribe.webp" width="100%" alt="Loose panels of a seaside train follow a red bookmark onto an e-reader screen">
 </p>
 
-<h1 align="center">Kindle Scribe Toolchain</h1>
-
 <p align="center">
-  Browse your local shelf, check for updates and jump to a chapter. Read a PDF on your PC or send volumes to your Scribe.
+  <strong>One book, with a bookmark for every chapter.</strong><br>
+  Try a nine-page sample, then turn your manga into a bookmarked PDF or send volumes to your Scribe.
 </p>
 
 <p align="center">
-  <a href="#try-it-on-your-pc">Try it on your PC</a> &nbsp;·&nbsp;
-  <a href="#use-it-with-codex">Use it with Codex</a> &nbsp;·&nbsp;
-  <a href="./docs/guide.en.md">User guide</a> &nbsp;·&nbsp;
-  <a href="./docs/guide.en.md#5-use-an-external-drive">External drives</a> &nbsp;·&nbsp;
-  <a href="./skills/kindle-scribe/references/setup.md">Scribe setup</a> &nbsp;·&nbsp;
-  <a href="./docs/optimization.md">Upscaling benchmarks</a>
+  <strong><a href="#try-it-on-your-pc">Try the sample</a></strong> &nbsp;·&nbsp; <a href="#use-it-with-codex">Use Codex</a> &nbsp;·&nbsp; <a href="./docs/guide.en.md">User guide</a> &nbsp;·&nbsp; <a href="./skills/kindle-scribe/references/setup.md">Scribe setup</a>
 </p>
+
+Browse the local shelf, check for updates, pick up at a chapter and archive finished books.
 
 ## Try it on your PC
 
@@ -68,6 +69,8 @@ Add `--install-skill` to the setup command, then invoke `$kindle-scribe` in your
 | “I finished volume one. Archive it.” | Identifies the volume, verifies a backup with available reading data and removes the device copy. |
 
 Native volumes require the `comics` feature, Calibre and KindleGen. Tag sync requires the `account` feature and an Amazon sign-in.
+
+[External drives](./docs/guide.en.md#5-use-an-external-drive) · [Upscaling benchmarks](./docs/optimization.md)
 
 ---
 

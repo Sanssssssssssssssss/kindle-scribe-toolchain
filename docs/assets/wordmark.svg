@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="500" height="108" viewBox="0 0 500 108" role="img" aria-label="Kindle Scribe">
+  <title>Kindle Scribe</title>
+  <defs>
+    <g id="title" font-family="Georgia,'Times New Roman',serif" fill="#233247">
+      <text x="126" y="73" font-size="63" letter-spacing="-3" font-weight="bold" textLength="168" lengthAdjust="spacingAndGlyphs">Kindle</text>
+      <text x="304" y="73" font-size="70" font-style="italic" textLength="174" lengthAdjust="spacingAndGlyphs">Scribe</text>
+    </g>
+  </defs>
+  <circle cx="63" cy="34" r="28" fill="#df5331"/>
+  <g stroke="#293545" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 77Q39 73 55 89Q81 75 110 80l7-43-49 5L21 32z" stroke="#fff3d9" stroke-width="9" fill="#fff3d9"/>
+    <path d="M9 79Q38 73 55 90Q78 75 111 81l8-46-52 7L21 32z" stroke-width="3.8" fill="#39455a"/>
+    <path d="M15 71Q38 70 56 85Q82 70 108 75l6-47Q82 25 64 40Q45 25 24 27z" fill="#fff3d9" stroke-width="2.4"/>
+    <path d="M64 40L56 85M31 36l-3 13 24 5 3-12zM27 54l-2 12 25 7 1-13zm44-12-4 24q16-5 32-3l5-26q-20-2-33 5Z" stroke-width="2" fill="none"/>
+    <path d="M69 56q6-10 16-8l7-4 9 9-1 4q-18-5-31 1Z" fill="#293545"/>
+    <path d="M72 60q9-3 20-2M35 42l13 3M32 61l11 2" stroke-width="2"/>
+  </g>
+  <path d="M56 79Q55 101 26 96Q39 94 45 80L51 76Z" fill="#ee5232"/>
+  <use xlink:href="#title" stroke="#fff5e0" stroke-width="7" stroke-linejoin="round"/>
+  <use xlink:href="#title"/>
+  <path fill="#e75a38" d="M112 76Q155 94 266 83T473 88Q400 82 278 90T112 76Z"/>
+  <path d="M413 14q12 0 16 5l9-8-8 13zM451 7q11 4 12 7l12-5-13 10z" stroke="#fff3df" stroke-width="2" fill="#243448" paint-order="stroke"/>
+</svg>
